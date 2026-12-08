@@ -799,13 +799,34 @@ function vSettings() {
       h('div', { class: 'row', style: 'gap:8px;margin-top:12px' },
         h('button', { class: 'btn sm w', onclick: () => sheet('מה ' + botName() + ' זוכר', h('div', {}, live(S.memory || []).length ? live(S.memory).map(m => h('div', { class: 'row between note' }, h('span', {}, m.text), h('button', { class: 'iconbtn', 'aria-label': 'מחיקה מהזיכרון', onclick: e => { m.deleted = true; m.updatedAt = Date.now(); save(); e.currentTarget.parentElement.remove(); } }, ic('trash', 'sm')))) : h('p', { class: 'muted' }, 'עוד אין זיכרונות. כתבו בצ\'אט "תזכור ש..."'))) }, 'זיכרון'),
         h('button', { class: 'btn sm w', onclick: async () => { if (await ask('לנקות את היסטוריית הצ\'אט? הזיכרון נשאר.')) { S.chat = []; save(); toast('נוקה'); } } }, 'ניקוי צ\'אט'))),
-    h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'סנכרון בין הטלפונים')),
-      h('p', { class: 'small muted', style: 'margin-top:0' }, 'הנתונים נשמרים רק בטלפון, בלי שרת ובלי עלות. כדי ששניכם תראו אותו דבר: אחד שולח קובץ סנכרון בוואטסאפ, השני פותח אותו כאן. המיזוג חכם: שום דבר לא נמחק, הגרסה העדכנית מנצחת.'),
-      h('div', { class: 'row', style: 'gap:8px' }, h('button', { class: 'btn w', onclick: exportBackup }, ic('share'), 'שליחת קובץ סנכרון'), h('button', { class: 'btn w', onclick: () => { const f = $('#fileBackup'); f.value = ''; f.click(); } }, ic('download'), 'קליטת קובץ'))),
+    cap.db ? null : familyCard(),
+    h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'גיבוי בקובץ')),
+      h('p', { class: 'small muted', style: 'margin-top:0' }, 'קובץ עם כל הנתונים, לגיבוי או להעברה ידנית. הקליטה ממזגת: שום דבר לא נמחק, הגרסה העדכנית מנצחת.'),
+      h('div', { class: 'row', style: 'gap:8px' }, h('button', { class: 'btn w', onclick: exportBackup }, ic('share'), 'שליחת קובץ'), h('button', { class: 'btn w', onclick: () => { const f = $('#fileBackup'); f.value = ''; f.click(); } }, ic('download'), 'קליטת קובץ'))),
     h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'התקנה כאפליקציה')),
       h('p', { class: 'small muted', style: 'margin:0' }, 'אייפון: Safari ← כפתור השיתוף ← "הוספה למסך הבית". אנדרואיד: Chrome ← תפריט ⋮ ← "התקנת אפליקציה". אחרי ההתקנה היא נפתחת במסך מלא ועובדת גם בלי אינטרנט.')),
-    h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'פרטיות')), h('p', { class: 'small muted', style: 'margin:0' }, 'אין חשבון, אין שרת, אין שליחה של נתונים לשום מקום. הסוכנים רצים בתוך הטלפון. ' + stats + '.'),
+    h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'פרטיות')), h('p', { class: 'small muted', style: 'margin:0' }, (famCode() && !cap.db ? 'הנתונים נשמרים בטלפון ומסונכרנים דרך שרת הסנכרון המשפחתי שלכם, נעולים בקוד המשפחה. ' : 'אין חשבון, אין שרת, אין שליחה של נתונים לשום מקום. ') + 'הסוכנים רצים בתוך הטלפון. ' + stats + '.'),
       h('button', { class: 'btn d w', style: 'margin-top:14px', onclick: async () => { if (await ask('למחוק את כל הנתונים מהטלפון הזה? מומלץ לשלוח קודם קובץ סנכרון כגיבוי.') && await ask('בטוח? אי אפשר לשחזר.')) { S = E.emptyState(); save(); render(); toast('הנתונים נמחקו'); } } }, ic('trash'), 'מחיקת כל הנתונים')));
+}
+// ---------- סנכרון משפחתי: קוד סודי אחד לשני הטלפונים ----------
+function familyCard() {
+  const code = famCode();
+  const shareCode = async () => {
+    const text = ['קוד הסנכרון של כסף חכם:', code, '', 'באפליקציה: הגדרות ← סנכרון משפחתי ← הדבקת קוד ← הצטרפות.'].join('\n');
+    try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(code); toast('הקוד הועתק'); } } catch { /* המשתמש ביטל */ }
+  };
+  if (code) return h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'סנכרון משפחתי')),
+    h('p', { class: 'small muted', style: 'margin-top:0' }, (cap.cloudOk ? 'מחובר. ' : 'מתחבר... ') + 'כל שינוי עובר לטלפון השני תוך דקה, וכשפותחים את האפליקציה. שמרו על הקוד: מי שמחזיק בו רואה את הנתונים.'),
+    h('div', { class: 'row', style: 'gap:8px' },
+      h('button', { class: 'btn p w', onclick: shareCode }, ic('share'), 'שליחת הקוד ל' + S.settings.names.b),
+      h('button', { class: 'btn w', onclick: async () => { if (await ask('לנתק את הטלפון הזה מהסנכרון? הנתונים נשארים בטלפון.')) { try { localStorage.removeItem(FAM); } catch {} store = null; cap.cloudOk = false; render(); toast('נותק'); } } }, 'ניתוק')));
+  const inp = h('input', { class: 'in', dir: 'ltr', autocomplete: 'off', placeholder: 'הדבקת קוד', 'aria-label': 'קוד סנכרון' });
+  const join = async c => { try { localStorage.setItem(FAM, c); } catch { return toast('אי אפשר לשמור בטלפון הזה'); } await startSync(httpStore(c)); render(); toast(cap.cloudOk ? 'מחוברים. הנתונים מוזגו' : 'נשמר. הסנכרון יתחבר כשיהיה אינטרנט'); };
+  return h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'סנכרון משפחתי')),
+    h('p', { class: 'small muted', style: 'margin-top:0' }, 'כדי ששניכם תראו אותם נתונים: אחד יוצר קוד ושולח אותו, השני מדביק אותו כאן. הנתונים של שני הטלפונים מתמזגים, שום דבר לא נמחק.'),
+    h('button', { class: 'btn p w', onclick: async () => { const b = crypto.getRandomValues(new Uint8Array(32)); await join(Array.from(b, x => x.toString(16).padStart(2, '0')).join('')); } }, 'יצירת קוד משפחתי'),
+    h('label', { class: 'f' }, 'קיבלתם קוד?'), inp,
+    h('button', { class: 'btn w', style: 'margin-top:10px', onclick: () => { const c = inp.value.trim().toLowerCase().replace(/[^0-9a-f]/g, ''); if (!/^[0-9a-f]{32,128}$/.test(c)) return toast('הקוד לא תקין. העתיקו אותו שוב במלואו'); join(c); } }, 'הצטרפות'));
 }
 async function exportBackup() {
   const file = new File([JSON.stringify(S)], 'kesef-sync-' + today() + '.json', { type: 'application/json' });
@@ -991,23 +1012,43 @@ async function initClaude() {
   if (cap.desktop && cap.desktop.install) cap.install = await cap.desktop.install.state().catch(() => 'unavailable');
   if (cap.desktop && cap.desktop.app) setAppIcon();
   cap.db = await use('db');
-  if (cap.db) { await cloudPull(); setInterval(cloudPull, 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) cloudPull(); }); }
+  if (cap.db) await startSync(dbStore(cap.db)); else if (famCode()) await startSync(httpStore(famCode()));
   render();
 }
 function setAppIcon() { const img = new Image(); img.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 256; c.getContext('2d').drawImage(img, 0, 0, 256, 256); cap.desktop.app.dock.setIcon(c.toDataURL('image/png')).catch(() => {}); }; img.src = 'icon-512.png'; }
 // shortcut: כל המצב חוץ מהתנועות במסמך אחד, והתנועות במסמך לכל חודש. אם מסמך יגדל מדי, לפצל עוד.
-const cloudSent = {};
+// שני מחסנים באותה צורה: הענן של Claude, או שרת הסנכרון המשפחתי שנעול בקוד המשפחה
+const SYNC_URL = 'https://kesef-sync-maman13.vercel.app/api/sync', FAM = 'kesef_family';
+const famCode = () => { try { return localStorage.getItem(FAM) || ''; } catch { return ''; } };
+function dbStore(db) { return {
+  async load() {
+    const [main, txs] = await Promise.all([db.doc('household/main').get(), db.collection('txm').get()]);
+    if (main.metadata && main.metadata.fromCache) return null; // מטמון ישן: לא מסיקים ממנו שאין נתונים
+    const docs = txs.docs.map(d => ({ k: 'txm/' + d.id, json: d.data().json }));
+    if (main.exists) docs.push({ k: 'main', json: main.data().json });
+    return docs;
+  },
+  async put(docs) { for (const d of docs) await db.doc(d.k === 'main' ? 'household/main' : d.k).set({ json: d.json }); } }; }
+function httpStore(code) {
+  const call = async body => { const r = await fetch(SYNC_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ h: code }, body)), cache: 'no-store' }); if (!r.ok) throw new Error('sync ' + r.status); return r.json(); };
+  return { async load() { return (await call({})).docs; }, async put(docs) { for (let i = 0; i < docs.length; i += 40) await call({ docs: docs.slice(i, i + 40) }); } };
+}
+let store = null, syncLoop = false, cloudSent = {};
+async function startSync(st) {
+  store = st; cloudSent = {}; cap.cloudOk = false;
+  if (!syncLoop) { syncLoop = true; setInterval(cloudPull, 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) cloudPull(); }); }
+  await cloudPull();
+}
 const strip = st => { const o = Object.assign({}, st, { tx: undefined, chat: (st.chat || []).slice(-120) }); o.settings = Object.assign({}, st.settings, { ai: { model: (st.settings.ai || {}).model } }); return o; };
 async function cloudPull() {
-  if (!cap.db) return;
+  if (!store) return;
   try {
-    const [main, txs] = await Promise.all([cap.db.doc('household/main').get(), cap.db.collection('txm').get()]);
-    if (main.metadata && main.metadata.fromCache) return; // מטמון ישן: לא מסיקים ממנו שאין נתונים
+    const docs = await store.load(); if (!docs) return;
     cap.cloudOk = true;
-    if (!main.exists) return cloudPush(true);
-    const remote = JSON.parse(main.data().json); remote.tx = [];
-    txs.docs.forEach(d => { const arr = JSON.parse(d.data().json); remote.tx.push(...arr); cloudSent['txm/' + d.id] = d.data().json; });
-    cloudSent.main = main.data().json;
+    const main = docs.find(d => d.k === 'main');
+    if (!main) return cloudPush(true);
+    const remote = JSON.parse(main.json); remote.tx = [];
+    docs.forEach(d => { if (d.k !== 'main') remote.tx.push(...JSON.parse(d.json)); cloudSent[d.k] = d.json; });
     const before = JSON.stringify(S), m = E.merge(S, remote).state;
     m.settings = S.settings; m.chat = (remote.chat || []).length > (S.chat || []).length ? remote.chat : S.chat;
     if (JSON.stringify(m) !== before) { S = m; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} render(); }
@@ -1016,14 +1057,15 @@ async function cloudPull() {
 }
 let pushT = null;
 function cloudPush(now) {
-  if (!cap.db || !cap.cloudOk) return;
+  if (!store || !cap.cloudOk) return;
   clearTimeout(pushT); pushT = setTimeout(async () => {
     try {
-      const main = JSON.stringify(strip(S));
-      if (cloudSent.main !== main) { await cap.db.doc('household/main').set({ json: main }); cloudSent.main = main; }
+      const out = [], main = JSON.stringify(strip(S));
+      if (cloudSent.main !== main) out.push({ k: 'main', json: main });
       const byM = {}; S.tx.forEach(t => (byM[t.month || 'none'] = byM[t.month || 'none'] || []).push(t));
-      for (const [m, arr] of Object.entries(byM)) { const j = JSON.stringify(arr), k = 'txm/' + m; if (cloudSent[k] !== j) { await cap.db.doc(k).set({ json: j }); cloudSent[k] = j; } }
-    } catch (e) { console.warn('cloud push', e); toast('הסנכרון לענן נכשל. ננסה שוב'); }
+      for (const [m, arr] of Object.entries(byM)) { const j = JSON.stringify(arr), k = 'txm/' + m; if (cloudSent[k] !== j) out.push({ k, json: j }); }
+      if (out.length) { await store.put(out); out.forEach(d => (cloudSent[d.k] = d.json)); }
+    } catch (e) { console.warn('cloud push', e); if (navigator.onLine) toast('הסנכרון נכשל. ננסה שוב'); }
   }, now ? 0 : 1500);
 }
 // המוח של Claude: אותם כלים כמו ב-Gemini, דרך sample
