@@ -177,7 +177,10 @@
     debit: ['חובה', 'בחובה', 'debit'],
     credit: ['זכות', 'בזכות', 'credit'],
     extra: ['פירוט נוסף', 'הערות', 'סוג עסקה', 'פרטים נוספים', 'אופן תשלום', 'תשלומים'],
-    sector: ['ענף', 'קטגוריה', 'category', 'תחום']
+    sector: ['ענף', 'קטגוריה', 'category', 'תחום'],
+    // תאריך החיוב זהה לכל השורות: משמש רק אם אין תאריך עסקה
+    billDate: ['תאריך חיוב', 'מועד חיוב', 'billing date'],
+    balance: ['יתרה', 'יתרה בש"ח', 'יתרה משוערכת', 'יתרת עו"ש', 'balance']
   };
   function headerField(cell) {
     var c = norm(cell).trim(); if (!c || c.length > 40) return null;
@@ -201,6 +204,7 @@
       if (map.date != null && map.desc != null) score += 2;
       if (score > bestScore) { bestScore = score; bestRow = r; bestMap = map; }
     }
+    if (bestMap && bestMap.date == null && bestMap.billDate != null) bestMap.date = bestMap.billDate;
     if (!bestMap || bestMap.date == null || bestMap.desc == null || (bestMap.charge == null && bestMap.debit == null && bestMap.deal == null)) return null;
     return { headerRow: bestRow, map: bestMap };
   }
@@ -233,8 +237,15 @@
       var inst = null, im = (extra + ' ' + desc).match(/תשלום\s*(\d+)\s*(?:מתוך|מ-|מ\s|\/|out of)\s*(\d+)/i);
       if (im && +im[2] > 1) inst = { n: +im[1], of: +im[2] };
       var sector = map.sector != null ? row[map.sector] : null;
-      parsed.push({ date: date, desc: desc, amt: amt, inst: inst, sector: sector });
+      parsed.push({ date: date, desc: desc, amt: amt, inst: inst, sector: sector, bal: map.balance != null ? toAg(row[map.balance]) : null });
       if (!inst || inst.n === 1) monthsCount[monthOf(date)] = (monthsCount[monthOf(date)] || 0) + 1;
+    }
+    // היתרה העדכנית: השורה האחרונה בתאריך המאוחר ביותר, לפי כיוון המיון של הדוח
+    var lastBalance = null, withBal = parsed.filter(function (p) { return p.bal != null; });
+    if (withBal.length) {
+      var newestFirst = withBal[0].date > withBal[withBal.length - 1].date, maxD = withBal.reduce(function (m, p) { return p.date > m ? p.date : m; }, '');
+      var onMax = withBal.filter(function (p) { return p.date === maxD; }), pick = newestFirst ? onMax[0] : onMax[onMax.length - 1];
+      lastBalance = { balance: pick.bal, asOf: pick.date };
     }
     var domMonth = Object.keys(monthsCount).sort(function (a, b) { return monthsCount[b] - monthsCount[a]; })[0];
     var settlements = 0, incomes = 0;
@@ -253,10 +264,10 @@
       out.push({
         key: key, date: p.date, month: month, desc: p.desc, amount: p.amt, kind: kind, who: opts.who || 'joint',
         catId: cls.ask ? null : cls.catId, suggest: cls.options.length ? cls.options : (cls.catId ? [cls.catId] : []),
-        askReason: cls.ask ? cls.reason : '', confidence: cls.confidence, installment: p.inst, source: opts.kind
+        askReason: cls.ask ? cls.reason : '', confidence: cls.confidence, installment: p.inst, source: opts.kind, account: opts.account || undefined
       });
     });
-    return { txs: out, skipped: skipped, duplicates: dup, settlements: settlements, incomes: incomes, month: domMonth };
+    return { txs: out, skipped: skipped, duplicates: dup, settlements: settlements, incomes: incomes, month: domMonth, balance: lastBalance };
   }
 
   // ---------- חישובי חודש ----------

@@ -55,6 +55,26 @@ const bd = E.detectColumns(bank);
 r = E.rowsToTransactions(bank, Object.assign({ kind: 'bank', rules: {} }, bd));
 assert.deepStrictEqual(r.txs.map(t => t.kind), ['settlement', 'income', 'expense']);
 assert.strictEqual(r.txs[2].catId, 'arnona');
+assert.strictEqual(r.balance, null, 'empty balance column gives no balance');
+
+// דוח בנק עם יתרה, ממוין מהחדש לישן: היתרה העדכנית = השורה הראשונה של היום האחרון
+const bank2 = [
+  ['תאריך', 'תיאור הפעולה', 'חובה', 'זכות', 'יתרה בש"ח'],
+  ['09/12/2026', 'העברה לדני', '300', '', '-1,840.00'],
+  ['09/12/2026', 'מסעדה', '160', '', '-1,540.00'],
+  ['01/12/2026', 'משכורת', '', '9,500', '1,200.00']
+];
+r = E.rowsToTransactions(bank2, Object.assign({ kind: 'bank', rules: {}, account: 'עו"ש' }, E.detectColumns(bank2)));
+assert.deepStrictEqual(r.balance, { balance: -184000, asOf: '2026-12-09' });
+assert.strictEqual(r.txs[0].account, 'עו"ש');
+assert.strictEqual(r.txs[0].kind, 'expense', 'outgoing transfer is shown as an expense');
+
+// דוח אשראי עם תאריך חיוב לפני תאריך עסקה: התאריך הוא של העסקה
+const credit2 = [['תאריך חיוב', 'תאריך עסקה', 'שם בית העסק', 'סכום חיוב'], ['10/12/2026', '03/11/2026', 'ארומה', '18']];
+const cd2 = E.detectColumns(credit2);
+assert.strictEqual(E.rowsToTransactions(credit2, Object.assign({ kind: 'credit', rules: {} }, cd2)).txs[0].date, '2026-11-03');
+const credit3 = [['תאריך חיוב', 'שם בית העסק', 'סכום חיוב'], ['10/12/2026', 'ארומה', '18']];
+assert.strictEqual(E.detectColumns(credit3).map.date, 0, 'billing date is the fallback');
 
 // סוכנים
 const s = E.emptyState();

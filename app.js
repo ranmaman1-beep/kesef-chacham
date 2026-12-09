@@ -275,7 +275,7 @@ function vTx() {
       nodes.push(h('button', { class: 'tx', onclick: () => editTx(t) },
         h('div', { class: 'chip-ico', style: '--hue:' + (c ? hue(c.id) : '#64748B') }, ic(t.kind === 'income' ? 'wallet' : c ? c.icon : 'help')),
         h('div', { class: 'grow' }, h('div', { class: 't ell' }, t.desc),
-          h('div', { class: 's row', style: 'gap:6px;flex-wrap:wrap' }, t.kind === 'income' ? 'הכנסה מהבנק' : c ? c.name : h('span', { class: 'pill' }, 'ממתין לסיווג'), ' · ' + name(t.who),
+          h('div', { class: 's row', style: 'gap:6px;flex-wrap:wrap' }, t.kind === 'income' ? 'הכנסה מהבנק' : c ? c.name : h('span', { class: 'pill' }, 'ממתין לסיווג'), ' · ' + name(t.who) + (t.account ? ' · ' + t.account : ''),
             t.installment ? h('span', { class: 'pill c' }, 'תשלום ' + t.installment.n + '/' + t.installment.of) : null,
             t.unexpected ? h('span', { class: 'pill v' }, 'לא צפוי') : null)),
         h('div', { class: 'a' }, money(t.kind === 'income' ? -t.amount : t.amount, t.amount < 0 ? 'pos' : ''))));
@@ -692,16 +692,42 @@ async function shareText(text) {
 
 // ---------- ייבוא דוחות ----------
 function pickStatement() { const f = $('#fileStmt'); f.value = ''; f.click(); }
-$('#fileStmt').onchange = async e => {
-  const file = e.target.files[0]; if (!file) return;
+// אפשר לבחור כמה דוחות יחד (כל כרטיסי האשראי + העו"ש). כל דוח נפתח בתורו, ושום דבר לא נמחק.
+let stmtQueue = [], stmtRun = null;
+$('#fileStmt').onchange = e => {
+  stmtQueue = [...e.target.files]; if (!stmtQueue.length) return;
+  stmtRun = { total: stmtQueue.length, idx: 0, n: 0, files: 0, months: {} };
+  nextStatement();
+};
+async function nextStatement() {
+  const file = stmtQueue.shift();
+  if (!file) return finishStatements();
+  stmtRun.idx++;
   try {
     const sheets = await readSheets(file);
     let best = null;
     sheets.forEach(s => { const d = E.detectColumns(s.rows); if (d && (!best || Object.keys(d.map).length > Object.keys(best.det.map).length)) best = { ...s, det: d }; });
     if (!best) best = { ...sheets[0], det: { headerRow: 0, map: {} } };
     importSheet(file.name, best.rows, best.det);
-  } catch (err) { console.error(err); toast('לא הצלחתי לקרוא את הקובץ: ' + err.message); }
-};
+  } catch (err) { console.error(err); toast('לא הצלחתי לקרוא את ' + file.name + ': ' + err.message); nextStatement(); }
+}
+function finishStatements() {
+  const r = stmtRun; stmtRun = null; closeSheet();
+  if (!r || !r.files) return;
+  // עוברים לחודש שבו נכנסו הכי הרבה תנועות, ואומרים במפורש שהשאר בחודשים אחרים
+  const ms = Object.keys(r.months).sort((a, b) => r.months[b] - r.months[a]);
+  if (ms[0]) ui.month = ms[0];
+  const q = questions().length;
+  toast('יובאו ' + r.n + ' תנועות מ-' + (r.files === 1 ? 'דוח אחד' : r.files + ' דוחות') + (ms.length > 1 ? ' · ב-' + ms.length + ' חודשים, החליפו חודש למעלה' : '') + (q ? ' · ' + q + ' שאלות מהסוכן' : ''));
+  go(q ? 'agents' : 'home', q ? { aseg: 'q' } : {});
+}
+// "כרטיס 1234" מתוך שורות הפתיחה של הדוח, כדי שנדע מאיזה כרטיס כל תנועה
+function guessAccount(rows, headerRow, kind) {
+  if (kind === 'bank') return 'עו"ש';
+  const top = rows.slice(0, Math.max(headerRow, 1)).map(r => (r || []).join(' ')).join(' ');
+  const m = top.match(/(?:כרטיס|card|מסתיים)[^\d]{0,25}(\d{4})(?!\d)/i);
+  return m ? 'כרטיס ' + m[1] : '';
+}
 function loadScript(src) { return new Promise((ok, no) => { if (window.XLSX) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('נדרש חיבור לאינטרנט בפעם הראשונה כדי לקרוא קבצי Excel')); document.head.append(s); }); }
 async function readSheets(file) {
   const buf = await file.arrayBuffer();
@@ -730,22 +756,27 @@ function parseCSV(text) {
   return rows;
 }
 function importSheet(fileName, rows, det) {
-  const st = { kind: det.map.debit != null || det.map.credit != null ? 'bank' : 'credit', who: 'joint', headerRow: det.headerRow, map: { ...det.map } };
+  const kind0 = det.map.debit != null || det.map.credit != null || det.map.balance != null ? 'bank' : 'credit';
+  const st = { kind: kind0, who: 'joint', headerRow: det.headerRow, map: { ...det.map }, account: guessAccount(rows, det.headerRow, kind0) };
+  const known = [...new Set(live(S.tx).map(t => t.account).filter(Boolean))];
   const panelBody = h('div', {});
   const FIELDS = [['date', 'תאריך', 1], ['desc', 'שם העסק / תיאור', 1], ['charge', 'סכום חיוב', 0], ['deal', 'סכום עסקה (גיבוי)', 0], ['debit', 'חובה (בנק)', 0], ['credit', 'זכות (בנק)', 0], ['extra', 'פירוט נוסף / תשלומים', 0], ['sector', 'ענף (מחברת האשראי)', 0]];
   let res, rec;
   function compute() {
-    res = E.rowsToTransactions(rows, { kind: st.kind, who: st.who, rules: S.rules, existingKeys: new Set(S.tx.map(t => t.key).filter(Boolean)), map: st.map, headerRow: st.headerRow });
+    res = E.rowsToTransactions(rows, { kind: st.kind, who: st.who, account: st.account, rules: S.rules, existingKeys: new Set(S.tx.map(t => t.key).filter(Boolean)), map: st.map, headerRow: st.headerRow });
     rec = A.reconcile(S.tx, res.txs);
   }
   function draw() {
     compute();
     const header = rows[st.headerRow] || [];
-    const kindSeg = h('div', { class: 'seg' }, [['credit', 'דוח אשראי'], ['bank', 'דוח בנק (עו"ש)']].map(([k, l]) => h('button', { 'aria-pressed': String(st.kind === k), onclick: () => { st.kind = k; draw(); } }, l)));
+    const kindSeg = h('div', { class: 'seg' }, [['credit', 'דוח אשראי'], ['bank', 'דוח בנק (עו"ש)']].map(([k, l]) => h('button', { 'aria-pressed': String(st.kind === k), onclick: () => { if (st.kind !== k && (!st.account || st.account === 'עו"ש')) st.account = k === 'bank' ? 'עו"ש' : ''; st.kind = k; draw(); } }, l)));
+    const acc = h('input', { class: 'in', value: st.account, placeholder: st.kind === 'bank' ? 'עו"ש' : 'למשל: מקס של רן', 'aria-label': 'שם הכרטיס או החשבון', oninput: e => { st.account = e.target.value.trim(); } });
+    const accChips = known.length ? h('div', { class: 'chips', style: 'margin-top:6px' }, known.map(a => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(st.account === a), onclick: () => { st.account = a; draw(); } }, a))) : null;
     const mapping = h('details', { open: !(st.map.date != null && st.map.desc != null) || null }, h('summary', { class: 'link', style: 'list-style:none' }, ic('sliders', 'sm'), 'התאמת עמודות (זוהה אוטומטית)'),
       h('label', { class: 'f' }, 'שורת הכותרות'), h('input', { class: 'in', type: 'number', min: 1, value: st.headerRow + 1, onchange: e => { st.headerRow = Math.max(0, (+e.target.value || 1) - 1); draw(); } }),
       FIELDS.map(([f, l]) => [h('label', { class: 'f' }, l), h('select', { class: 'in', onchange: e => { const v = e.target.value; if (v === '') delete st.map[f]; else st.map[f] = +v; draw(); } },
         h('option', { value: '' }, '— אין —'), header.map((c, i) => h('option', { value: i, selected: st.map[f] === i || null }, (String(c).trim() || 'עמודה ' + (i + 1)).slice(0, 40))))]));
+    const months = {}; res.txs.forEach(t => months[t.month] = (months[t.month] || 0) + 1);
     const pend = res.txs.filter(t => (t.kind === 'expense' || t.kind === 'refund') && !t.catId).length;
     const total = res.txs.filter(t => t.kind === 'expense' || t.kind === 'refund').reduce((s, t) => s + t.amount, 0);
     const stats = h('div', { class: 'report-k', style: 'margin-top:14px' },
@@ -753,25 +784,33 @@ function importSheet(fileName, rows, det) {
       h('div', { class: 'kpi' }, h('span', {}, 'הסוכן ישאל על'), h('b', { class: pend ? 'warn' : '' }, pend)), h('div', { class: 'kpi' }, h('span', {}, 'כבר קיימות (דילוג)'), h('b', {}, res.duplicates)));
     const info = [res.settlements ? h('p', { class: 'small muted' }, ic('repeat', 'sm'), ' ' + res.settlements + ' חיובי כרטיס אשראי לא ייספרו, כדי שלא תספרו פעמיים את מה שכבר בדוח האשראי.') : null,
       res.incomes ? h('p', { class: 'small muted' }, ic('wallet', 'sm'), ' ' + (res.incomes === 1 ? 'הכנסה אחת' : res.incomes + ' הכנסות') + ' מהבנק. אשאל אם להוסיף אותן להכנסות.') : null,
-      rec.matches.length ? h('p', { class: 'small muted' }, ic('check', 'sm'), ' ' + rec.matches.length + ' כבר הוזנו ידנית, בקבלה או בצ\'אט. אחבר אותן לשורה מהדוח בלי לספור פעמיים.') : null];
+      rec.matches.length ? h('p', { class: 'small muted' }, ic('check', 'sm'), ' ' + rec.matches.length + ' כבר הוזנו ידנית, בקבלה או בצ\'אט. אחבר אותן לשורה מהדוח בלי לספור פעמיים.') : null,
+      st.kind === 'bank' && res.balance ? h('p', { class: 'small muted' }, ic('landmark', 'sm'), ' יתרה בדוח: ' + E.fmt(res.balance.balance) + ' (נכון ל-' + res.balance.asOf.slice(8) + '/' + res.balance.asOf.slice(5, 7) + '). אעדכן את יתרת העו"ש.') : null,
+      Object.keys(months).length > 1 ? h('p', { class: 'small muted' }, ic('calendar', 'sm'), ' התנועות מתחלקות על ' + Object.keys(months).length + ' חודשים: ' + Object.keys(months).sort().map(m => E.monthName(m) + ' (' + months[m] + ')').join(', ') + '.') : null];
     const prev = h('table', { class: 'preview' }, res.txs.slice(0, 8).map(t => h('tr', {}, h('td', { class: 'faint num' }, t.date.slice(8) + '/' + t.date.slice(5, 7)), h('td', {}, t.desc, t.installment ? h('span', { class: 'pill c', style: 'margin-inline-start:4px' }, t.installment.n + '/' + t.installment.of) : null),
       h('td', {}, t.kind === 'settlement' ? h('span', { class: 'faint' }, 'התחשבנות') : t.kind === 'income' ? h('span', { class: 'pos' }, 'הכנסה') : t.catId ? (catById(t.catId) || {}).name : h('span', { class: 'pill' }, 'שאלה')), h('td', { style: 'text-align:end' }, money(Math.abs(t.amount), t.kind === 'income' ? 'pos' : '')))));
     panelBody.replaceChildren(h('div', {},
       h('p', { class: 'small muted', style: 'margin-top:0' }, fileName + (res.month ? ' · ' + E.monthName(res.month) : '')),
-      h('label', { class: 'f' }, 'סוג הדוח'), kindSeg, h('label', { class: 'f' }, 'של מי הכרטיס / החשבון'), whoSeg(st.who, w => { st.who = w; compute(); }), mapping,
+      h('label', { class: 'f' }, 'סוג הדוח'), kindSeg, h('label', { class: 'f' }, 'של מי הכרטיס / החשבון'), whoSeg(st.who, w => { st.who = w; compute(); }),
+      h('label', { class: 'f' }, st.kind === 'bank' ? 'שם החשבון' : 'איזה כרטיס'), acc, accChips, mapping,
       res.txs.length ? [stats, info, h('div', { class: 'sec-h', style: 'margin-top:14px' }, h('h2', {}, 'תצוגה מקדימה')), prev] :
         h('div', { class: 'card empty', style: 'margin-top:14px' }, ic('alert'), h('div', {}, res.duplicates ? 'כל התנועות בקובץ כבר קיימות.' : 'לא מצאתי תנועות. בדקו את התאמת העמודות למעלה.')),
-      h('button', { class: 'btn p w', style: 'margin-top:16px', disabled: !res.txs.length || null, onclick: commit }, ic('check'), 'ייבוא ' + res.txs.length + ' תנועות')));
+      h('button', { class: 'btn p w', style: 'margin-top:16px', disabled: !(res.txs.length || (st.kind === 'bank' && res.balance)) || null, onclick: commit }, ic('check'), res.txs.length ? 'ייבוא ' + res.txs.length + ' תנועות' : 'עדכון היתרה בלבד'),
+      stmtRun && stmtRun.total > 1 ? h('button', { class: 'btn w', style: 'margin-top:8px', onclick: () => nextStatement() }, stmtQueue.length ? 'דילוג לדוח הבא' : 'דילוג וסיום') : null));
   }
   function commit() {
     compute(); const now = Date.now();
     rec.matches.forEach(({ existing, incoming }) => Object.assign(existing, { key: incoming.key, matchedKey: incoming.key, date: incoming.date, month: incoming.month, statementDesc: incoming.desc, updatedAt: now }));
     rec.toAdd.forEach(t => S.tx.push(Object.assign(t, { id: E.uid(), updatedAt: now, pendingIncome: t.kind === 'income' })));
-    save(); closeSheet(); if (res.month) ui.month = res.month;
-    const q = questions().length; toast('יובאו ' + res.txs.length + ' תנועות' + (q ? ' · ' + q + ' שאלות מהסוכן' : ''));
-    go(q ? 'agents' : 'home', q ? { aseg: 'q' } : {});
+    // יתרה מהדוח: רק אם היא עדכנית יותר ממה שכבר ידוע
+    if (st.kind === 'bank' && res.balance && (!S.bank || !S.bank.asOf || res.balance.asOf >= S.bank.asOf)) A.applyAction(S, { type: 'setBalance', balance: res.balance.balance, asOf: res.balance.asOf }, today());
+    save();
+    if (!stmtRun) stmtRun = { total: 1, idx: 1, n: 0, files: 0, months: {} };
+    stmtRun.n += res.txs.length; stmtRun.files++;
+    res.txs.forEach(t => stmtRun.months[t.month] = (stmtRun.months[t.month] || 0) + 1);
+    nextStatement();
   }
-  sheet('ייבוא דוח', panelBody);
+  sheet(stmtRun && stmtRun.total > 1 ? 'ייבוא דוח ' + stmtRun.idx + ' מתוך ' + stmtRun.total : 'ייבוא דוח', panelBody);
   draw();
 }
 
