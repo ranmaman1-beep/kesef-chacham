@@ -763,7 +763,7 @@ function importSheet(fileName, rows, det) {
   const FIELDS = [['date', 'תאריך', 1], ['desc', 'שם העסק / תיאור', 1], ['charge', 'סכום חיוב', 0], ['deal', 'סכום עסקה (גיבוי)', 0], ['debit', 'חובה (בנק)', 0], ['credit', 'זכות (בנק)', 0], ['extra', 'פירוט נוסף / תשלומים', 0], ['sector', 'ענף (מחברת האשראי)', 0]];
   let res, rec;
   function compute() {
-    res = E.rowsToTransactions(rows, { kind: st.kind, who: st.who, account: st.account, rules: S.rules, existingKeys: new Set(S.tx.map(t => t.key).filter(Boolean)), map: st.map, headerRow: st.headerRow });
+    res = E.rowsToTransactions(rows, { kind: st.kind, who: st.who, account: st.account, rules: S.rules, existingKeys: new Set(live(S.tx).map(t => t.key).filter(Boolean)), map: st.map, headerRow: st.headerRow });
     rec = A.reconcile(S.tx, res.txs);
   }
   function draw() {
@@ -801,7 +801,8 @@ function importSheet(fileName, rows, det) {
   function commit() {
     compute(); const now = Date.now();
     rec.matches.forEach(({ existing, incoming }) => Object.assign(existing, { key: incoming.key, matchedKey: incoming.key, date: incoming.date, month: incoming.month, statementDesc: incoming.desc, updatedAt: now }));
-    rec.toAdd.forEach(t => S.tx.push(Object.assign(t, { id: E.uid(), updatedAt: now, pendingIncome: t.kind === 'income' })));
+    const importId = 'imp' + now.toString(36);
+    rec.toAdd.forEach(t => S.tx.push(Object.assign(t, { id: E.uid(), updatedAt: now, pendingIncome: t.kind === 'income', importId, importName: fileName })));
     // יתרה מהדוח: רק אם היא עדכנית יותר ממה שכבר ידוע
     if (st.kind === 'bank' && res.balance && (!S.bank || !S.bank.asOf || res.balance.asOf >= S.bank.asOf)) A.applyAction(S, { type: 'setBalance', balance: res.balance.balance, asOf: res.balance.asOf }, today());
     save();
@@ -812,6 +813,40 @@ function importSheet(fileName, rows, det) {
   }
   sheet(stmtRun && stmtRun.total > 1 ? 'ייבוא דוח ' + stmtRun.idx + ' מתוך ' + stmtRun.total : 'ייבוא דוח', panelBody);
   draw();
+}
+
+// ---------- דוחות שהועלו: רשימה ומחיקה של דוח שלם ----------
+// תנועות ישנות בלי importId: מקבצים לפי זמן היצירה שבתוך ה-id (רצף של עד 3 דקות = אותו ייבוא)
+function importGroups() {
+  const created = t => parseInt(String(t.id).slice(0, -6), 36) || 0;
+  const imported = live(S.tx).filter(t => t.source === 'credit' || t.source === 'bank').sort((a, b) => created(a) - created(b));
+  const groups = {}; let legacy = null, lastTs = 0;
+  imported.forEach(t => {
+    let k = t.importId;
+    if (!k) { const ts = created(t); if (!legacy || ts - lastTs > 180000 || legacy.src !== t.source) legacy = { k: 'old' + ts, src: t.source }; lastTs = ts; k = legacy.k; }
+    const g = groups[k] = groups[k] || { id: k, name: t.importName || '', account: t.account || '', source: t.source, at: created(t), txs: [] };
+    g.txs.push(t);
+  });
+  return Object.values(groups).sort((a, b) => b.at - a.at);
+}
+function importsCard() {
+  const gs = importGroups();
+  if (!gs.length) return null;
+  const row = g => {
+    const months = [...new Set(g.txs.map(t => t.month))].sort().map(m => E.monthName(m)).join(', ');
+    const label = g.account || g.name || (g.source === 'bank' ? 'דוח בנק' : 'דוח אשראי');
+    return h('div', { class: 'row between note', style: 'gap:8px' },
+      h('div', { class: 'grow', style: 'min-width:0' }, h('div', { class: 'ell', style: 'font-weight:600' }, label),
+        h('div', { class: 'small faint' }, g.txs.length + ' תנועות · ' + months + ' · הועלה ' + new Date(g.at).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' }) + (g.name && g.name !== label ? ' · ' + g.name : ''))),
+      h('button', { class: 'iconbtn', 'aria-label': 'מחיקת הדוח ' + label, onclick: async () => {
+        if (!await ask('למחוק את "' + label + '" עם ' + g.txs.length + ' התנועות שלו? אחר כך אפשר להעלות אותו מחדש.', 'מחיקה', 'ביטול')) return;
+        const now = Date.now(); g.txs.forEach(t => { t.deleted = true; t.updatedAt = now; });
+        save(); render(); toast('הדוח נמחק. אפשר להעלות אותו מחדש');
+      } }, ic('trash', 'sm')));
+  };
+  return h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'דוחות שהועלו')),
+    h('p', { class: 'small muted', style: 'margin-top:0' }, 'העליתם דוח לא נכון, או רוצים להעלות מחדש? מוחקים כאן את כל התנועות שלו בלחיצה. תנועות שהזנתם ידנית לא נפגעות.'),
+    gs.map(row));
 }
 
 // ---------- תצוגה: כהה / בהירה / לפי הטלפון. נשמר רק במכשיר הזה ----------
@@ -841,6 +876,7 @@ function vSettings() {
   return h('div', { class: 'stack' }, claudeBox, themeCard(),
     h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'אנחנו')), h('label', { class: 'f' }, 'השם שלך'), a, h('label', { class: 'f' }, 'בת/בן הזוג'), b,
       h('label', { class: 'f' }, 'באיזה יום בחודש מגיע הדוח'), day, h('button', { class: 'btn p w', style: 'margin-top:14px', onclick: saveNames }, 'שמירה')),
+    importsCard(),
     h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'בנק ואשראי')),
       h('button', { class: 'btn w', onclick: editBank }, ic('landmark'), S.bank ? 'יתרה: ' + E.fmt(S.bank.balance) + ' · עדכון' : 'הזנת יתרה בעו"ש'),
       h('label', { class: 'f' }, 'באיזה יום בחודש יורד חיוב האשראי'), h('input', { class: 'in', type: 'number', min: 1, max: 28, value: S.settings.cardDay || 10, 'aria-label': 'יום חיוב אשראי', onchange: e => { S.settings.cardDay = Math.min(28, Math.max(1, +e.target.value || 10)); save(); toast('נשמר'); } })),
@@ -987,7 +1023,7 @@ async function send(text) {
   list.append(typing); window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); busy = true;
   let out;
   try { out = cap.sample ? await claudeTurn(text) : (S.settings.ai && S.settings.ai.key) || famCode() ? await aiTurn(text) : localTurn(text); }
-  catch (e) { out = localTurn(text); out.text = (out.text || '') + '\n(המוח החכם לא זמין כרגע: ' + e.message + '. עניתי במוח המקומי.)'; }
+  catch (e) { out = localTurn(text); out.text = (out.text || '') + '\n(המוח החכם לא זמין כרגע: ' + (e.name === 'TimeoutError' || e.name === 'AbortError' ? 'לא ענה תוך 30 שניות' : e.name === 'TypeError' ? 'אין חיבור לשרת' : e.message) + '. עניתי במוח המקומי.)'; }
   busy = false;
   S.chat.push({ role: 'bot', text: out.text, done: out.done, sugg: out.sugg, t: Date.now() });
   if (S.chat.length > 300) S.chat = S.chat.slice(-300);
@@ -1052,8 +1088,8 @@ async function aiTurn(text) {
   for (let i = 0; i < 5; i++) {
     const req = { systemInstruction: { parts: [{ text: sys }] }, contents, tools: AI_TOOLS, generationConfig: { temperature: 0.5 } };
     // מפתח אישי: ישר ל-Google. אחרת: דרך השרת המשפחתי, שמחזיק את המפתח החינמי
-    const r = ai.key ? await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key }, body: JSON.stringify(req) })
-      : await fetch(BRAIN_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ h: famCode(), model: BRAIN_MODEL, body: req }) });
+    const r = ai.key ? await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key }, body: JSON.stringify(req), signal: AbortSignal.timeout(30000) })
+      : await fetch(BRAIN_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ h: famCode(), model: BRAIN_MODEL, body: req }), signal: AbortSignal.timeout(30000) });
     if (!r.ok) throw new Error(r.status === 503 ? 'המוח החכם עוד לא הופעל בשרת' : r.status === 400 || r.status === 403 ? 'המפתח או שם המודל לא תקינים' : r.status === 429 ? 'עברתם את המכסה החינמית לרגע' : 'שגיאה ' + r.status);
     const j = await r.json(), parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
     const calls = parts.filter(p => p.functionCall).map(p => p.functionCall);
