@@ -1086,11 +1086,11 @@ async function aiTurn(text) {
   const contents = hist; let done = [];
   const ai = S.settings.ai || {}, model = (ai.model || 'gemini-flash-latest').trim();
   for (let i = 0; i < 5; i++) {
-    const req = { systemInstruction: { parts: [{ text: sys }] }, contents, tools: AI_TOOLS, generationConfig: { temperature: 0.5 } };
+    const req = { systemInstruction: { parts: [{ text: sys }] }, contents, tools: AI_TOOLS, generationConfig: ai.key ? { temperature: 0.5 } : { temperature: 0.5, thinkingConfig: { thinkingLevel: 'low' } } }; // low: כ-2 פי מהר, אותה איכות (נבדק)
     // מפתח אישי: ישר ל-Google. אחרת: דרך השרת המשפחתי, שמחזיק את המפתח החינמי
     const r = ai.key ? await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key }, body: JSON.stringify(req), signal: AbortSignal.timeout(30000) })
       : await fetch(BRAIN_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ h: famCode(), model: BRAIN_MODEL, body: req }), signal: AbortSignal.timeout(30000) });
-    if (!r.ok) throw new Error(r.status === 503 ? 'המוח החכם עוד לא הופעל בשרת' : r.status === 400 || r.status === 403 ? 'המפתח או שם המודל לא תקינים' : r.status === 429 ? 'עברתם את המכסה החינמית לרגע' : 'שגיאה ' + r.status);
+    if (!r.ok) throw new Error(!ai.key && r.status === 403 ? 'קוד המשפחה עוד לא נשמר בשרת, נסו שוב בעוד רגע' : r.status === 503 ? 'המוח החכם עוד לא הופעל בשרת' : r.status === 400 || r.status === 403 ? 'המפתח או שם המודל לא תקינים' : r.status === 429 ? 'עברתם את המכסה החינמית לרגע' : 'שגיאה ' + r.status);
     const j = await r.json(), parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
     const calls = parts.filter(p => p.functionCall).map(p => p.functionCall);
     if (!calls.length) return { text: parts.filter(p => !p.thought).map(p => p.text || '').join('').trim() || '...', done: done.join(' · ') };
