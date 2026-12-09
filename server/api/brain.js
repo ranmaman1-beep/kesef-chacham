@@ -19,7 +19,7 @@ export default async function handler(req, res) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return res.status(503).json({ error: 'no key' });
   if (!b.body || typeof b.body !== 'object' || JSON.stringify(b.body).length > 300000) return res.status(400).json({ error: 'bad body' });
-  const model = typeof b.model === 'string' && /^[a-z0-9.-]{3,60}$/.test(b.model) ? b.model : 'gemini-flash-latest';
+  const model = typeof b.model === 'string' && /^[a-z0-9.-]{3,60}$/.test(b.model) ? b.model : 'gemini-3.5-flash';
   try {
     const known = await sql`select 1 from docs where household = ${hid(b.h)} limit 1`;
     if (!known.length) return res.status(403).json({ error: 'unknown family' });
