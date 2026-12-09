@@ -775,6 +775,20 @@ function importSheet(fileName, rows, det) {
   draw();
 }
 
+// ---------- תצוגה: כהה / בהירה / לפי הטלפון. נשמר רק במכשיר הזה ----------
+const THEMES = [['dark', 'כהה'], ['light', 'בהירה'], ['auto', 'לפי הטלפון']];
+const themePref = () => { try { return localStorage.getItem('kesef_theme') || 'dark'; } catch { return 'dark'; } };
+const lightMQ = matchMedia('(prefers-color-scheme: light)');
+function applyTheme() {
+  const t = themePref(), light = t === 'light' || (t === 'auto' && lightMQ.matches);
+  document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = light ? '#EDF1FA' : '#070B16';
+}
+if (lightMQ.addEventListener) lightMQ.addEventListener('change', applyTheme);
+applyTheme();
+const themeCard = () => h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'תצוגה')),
+  h('div', { class: 'seg', role: 'group', 'aria-label': 'ערכת צבעים' }, THEMES.map(([k, l]) => h('button', { type: 'button', 'aria-pressed': String(themePref() === k), onclick: () => { try { localStorage.setItem('kesef_theme', k); } catch {} applyTheme(); render(); } }, l))));
+
 // ---------- הגדרות וסנכרון ----------
 function vSettings() {
   const a = h('input', { class: 'in', value: S.settings.names.a, 'aria-label': 'השם שלך' }), b = h('input', { class: 'in', value: S.settings.names.b, 'aria-label': 'שם בת/בן הזוג' });
@@ -785,7 +799,7 @@ function vSettings() {
   if (cap.desktop && cap.desktop.install) cap.desktop.install.state().then(st => { if (st === 'available') inst.append(h('button', { class: 'btn p w', style: 'margin-top:10px', onclick: () => cap.desktop.install.request().catch(() => toast('ההתקנה בוטלה')) }, ic('download'), 'התקנה כאפליקציה במחשב')); }).catch(() => {});
   const claudeBox = cap.db || cap.sample ? h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'מחובר ל-Claude')),
     h('p', { class: 'small muted', style: 'margin:0' }, [cap.db ? (cap.cloudOk ? 'הנתונים מסונכרנים אוטומטית בענן בין כל מי שהאפליקציה משותפת איתו.' : 'מתחבר לענן...') : '', cap.sample ? botName() + ' וקריאת הקבלות עובדים עם Claude, בלי מפתח.' : ''].join(' ')), inst) : null;
-  return h('div', { class: 'stack' }, claudeBox,
+  return h('div', { class: 'stack' }, claudeBox, themeCard(),
     h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'אנחנו')), h('label', { class: 'f' }, 'השם שלך'), a, h('label', { class: 'f' }, 'בת/בן הזוג'), b,
       h('label', { class: 'f' }, 'באיזה יום בחודש מגיע הדוח'), day, h('button', { class: 'btn p w', style: 'margin-top:14px', onclick: saveNames }, 'שמירה')),
     h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'בנק ואשראי')),
@@ -912,7 +926,7 @@ function vChat() {
   const list = h('div', { class: 'chat', 'aria-live': 'polite' });
   if (!S.chat.length) list.append(h('div', { class: 'bot-hero' }, h('div', { class: 'orb', 'aria-hidden': 'true' }), h('h2', { style: 'margin:0' }, 'היי, אני ' + botName()),
     h('p', { class: 'muted', style: 'max-width:320px;margin:6px auto 0' }, 'הסוכן הפיננסי שלכם. מדברים איתי כמו עם חבר: רושם הוצאות והכנסות, עונה כמה נשאר, חוזה את סוף החודש, ממליץ איפה לחסוך וזוכר מה שתבקשו.'),
-    !cap.sample && !(S.settings.ai && S.settings.ai.key) ? h('p', { class: 'small faint', style: 'max-width:320px;margin:10px auto 0' }, 'כרגע אני עובד במוח המקומי. בהגדרות אפשר לחבר מוח AI חינמי, ואז אבין כל ניסוח.') : null));
+    !cap.sample && !(S.settings.ai && S.settings.ai.key) && !famCode() ? h('p', { class: 'small faint', style: 'max-width:320px;margin:10px auto 0' }, 'כרגע אני עובד במוח המקומי. הפעילו סנכרון משפחתי בהגדרות, ואקבל מוח של יועץ פיננסי.') : null));
   S.chat.slice(-80).forEach(m => list.append(bubble(m)));
   const ta = h('textarea', { rows: 1, placeholder: 'כתבו ל' + botName() + '...', 'aria-label': 'הודעה', onkeydown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }, oninput: e => { e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 'px'; } });
   const last = [...S.chat].reverse().find(m => m.role === 'bot');
@@ -933,7 +947,7 @@ async function send(text) {
   const list = document.querySelector('.chat'), typing = h('div', { class: 'typing', 'aria-label': botName() + ' מקליד' }, h('i'), h('i'), h('i'));
   list.append(typing); window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); busy = true;
   let out;
-  try { out = cap.sample ? await claudeTurn(text) : S.settings.ai && S.settings.ai.key ? await aiTurn(text) : localTurn(text); }
+  try { out = cap.sample ? await claudeTurn(text) : (S.settings.ai && S.settings.ai.key) || famCode() ? await aiTurn(text) : localTurn(text); }
   catch (e) { out = localTurn(text); out.text = (out.text || '') + '\n(המוח החכם לא זמין כרגע: ' + e.message + '. עניתי במוח המקומי.)'; }
   busy = false;
   S.chat.push({ role: 'bot', text: out.text, done: out.done, sugg: out.sugg, t: Date.now() });
@@ -976,24 +990,35 @@ function toAction(c) {
     add_goal: { type: 'addGoal', name: a.name, target: ag(a.target_ils), goalType: a.type, catId: a.category_id, deadline: a.deadline },
     deposit_to_goal: { type: 'deposit', goalId: a.goal_id, amount: ag(a.amount_ils) }, remember: { type: 'remember', text: a.fact }, forget: { type: 'forget', text: a.fact } })[c.name];
 }
+// האישיות של הבוט: יועץ פיננסי אישי לזוג ישראלי. משותף ל-Claude ול-Gemini.
+function advisorPrompt(ctx) {
+  const n = S.settings.names;
+  return `את/ה ${botName()}, היועץ/ת הפיננסי/ת האישי/ת של ${n.a} ו${n.b}, זוג ישראלי שמנהל תקציב משותף. ` +
+    'מומחה/ית לכלכלת משק בית בישראל: תקציב, עו"ש ומינוס, כרטיסי אשראי ותשלומים, הלוואות וריביות, קרן חירום, חיסכון ליעדים, קרן השתלמות, פנסיה וקופות גמל ברמת עקרונות, זכויות ומענקים, ומשא ומתן על חשבונות קבועים (סלולר, ביטוחים, עמלות בנק). ' +
+    'סגנון: עברית טבעית וחמה, ישיר/ה ומעשי/ת, כמו חבר טוב שהוא גם יועץ. בלי הטפות. הומור עדין כשמתאים. ' +
+    'איך עונים: 1) קודם תשובה ישירה עם המספר, אחר כך הסבר קצר, ובסוף צעד מעשי אחד או שניים. ' +
+    '2) כל מספר מגיע מהנתונים למטה או מחישוב שלהם. כשמחשבים, אומרים על מה החישוב מבוסס. אם אין נתון, אומרים שאין ומציעים להזין אותו. לא ממציאים. ' +
+    '3) כשמבקשים לרשום, לעדכן, למחוק או לפתוח יעד, משתמשים בכלים מיד. אם הקטגוריה לא ברורה (וולט: סופר או אוכל בחוץ?) שואלים קודם. ' +
+    '4) כשמבקשים עצה: מסתכלים על התמונה כולה (הכנסות, קבועות, חריגות, יתרה, תחזית, יעדים), מזהים את 1-3 הדברים שהכי משפיעים בכסף, ונותנים המלצה עם סכום חיסכון משוער. ' +
+    '5) עצות כלליות על חיסכון והשקעה מותר לתת (קרן חירום של 3-6 חודשי הוצאות, לסגור מינוס לפני שחוסכים, פיזור, דמי ניהול נמוכים). על מוצר או נייר ערך ספציפי לא ממליצים, ומפנים ליועץ מורשה. ' +
+    '6) קצר: 2-6 משפטים, אלא אם ביקשו פירוט. 7) עובדות חשובות שסיפרו לך שומרים עם remember. ' +
+    'a = ' + n.a + ', b = ' + n.b + '. התאריך היום ' + today() + '. סכומים בשקלים.\nהנתונים העדכניים:\n' + ctx;
+}
 async function aiTurn(text) {
   const ctx = JSON.stringify(A.aiContext(S, today()), (k, v) => typeof v === 'number' && /amount|budget|spent|income|projected|end|balance|target|saved|monthly/i.test(k) ? Math.round(v) / 100 : v);
-  const sys = `את/ה ${botName()}, הסוכן הפיננסי האישי של ${S.settings.names.a} ו${S.settings.names.b}, זוג ישראלי. מדבר/ת עברית טבעית, חמה וקצרה, כמו חבר שמבין בכסף, עם הומור עדין. ` +
-    'כללים: 1) כל מספר בתשובה מגיע מהנתונים למטה או מחישוב שלהם. אם אין נתון, אומרים שאין. 2) כשמבקשים לרשום, לתקן או להוסיף משהו, משתמשים בכלים. אם הקטגוריה לא ברורה (למשל וולט: סופר או אוכל בחוץ) שואלים קודם. ' +
-    '3) תשובות של 1-4 משפטים, בלי רשימות ארוכות, אלא אם ביקשו פירוט. 4) לא נותנים ייעוץ השקעות מוסדר. 5) שומרים בזיכרון (remember) עובדות חשובות שסיפרו לך. ' +
-    'a = ' + S.settings.names.a + ', b = ' + S.settings.names.b + '. הסכומים בנתונים בשקלים.\nהנתונים העדכניים:\n' + ctx;
+  const sys = advisorPrompt(ctx);
   const hist = S.chat.slice(-14).map(m => ({ role: m.role === 'me' ? 'user' : 'model', parts: [{ text: m.text }] }));
   const contents = hist; let done = [];
-  const model = (S.settings.ai.model || 'gemini-flash-latest').trim();
-  for (let i = 0; i < 4; i++) {
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.settings.ai.key },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, tools: AI_TOOLS, generationConfig: { temperature: 0.6 } })
-    });
-    if (!r.ok) throw new Error(r.status === 400 || r.status === 403 ? 'המפתח או שם המודל לא תקינים' : r.status === 429 ? 'עברתם את המכסה החינמית לרגע' : 'שגיאה ' + r.status);
+  const ai = S.settings.ai || {}, model = (ai.model || 'gemini-flash-latest').trim();
+  for (let i = 0; i < 5; i++) {
+    const req = { systemInstruction: { parts: [{ text: sys }] }, contents, tools: AI_TOOLS, generationConfig: { temperature: 0.5 } };
+    // מפתח אישי: ישר ל-Google. אחרת: דרך השרת המשפחתי, שמחזיק את המפתח החינמי
+    const r = ai.key ? await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key }, body: JSON.stringify(req) })
+      : await fetch(BRAIN_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ h: famCode(), model, body: req }) });
+    if (!r.ok) throw new Error(r.status === 503 ? 'המוח החכם עוד לא הופעל בשרת' : r.status === 400 || r.status === 403 ? 'המפתח או שם המודל לא תקינים' : r.status === 429 ? 'עברתם את המכסה החינמית לרגע' : 'שגיאה ' + r.status);
     const j = await r.json(), parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
     const calls = parts.filter(p => p.functionCall).map(p => p.functionCall);
-    if (!calls.length) return { text: parts.map(p => p.text || '').join('').trim() || '...', done: done.join(' · ') };
+    if (!calls.length) return { text: parts.filter(p => !p.thought).map(p => p.text || '').join('').trim() || '...', done: done.join(' · ') };
     contents.push({ role: 'model', parts });
     const responses = calls.map(c => { const act = toAction(c); const d = act ? runActions([act]) : ''; if (d) done.push(d); return { functionResponse: { name: c.name, response: { result: d || 'נכשל: פרמטרים לא תקינים' } } }; });
     contents.push({ role: 'user', parts: responses });
@@ -1018,7 +1043,7 @@ async function initClaude() {
 function setAppIcon() { const img = new Image(); img.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 256; c.getContext('2d').drawImage(img, 0, 0, 256, 256); cap.desktop.app.dock.setIcon(c.toDataURL('image/png')).catch(() => {}); }; img.src = 'icon-512.png'; }
 // shortcut: כל המצב חוץ מהתנועות במסמך אחד, והתנועות במסמך לכל חודש. אם מסמך יגדל מדי, לפצל עוד.
 // שני מחסנים באותה צורה: הענן של Claude, או שרת הסנכרון המשפחתי שנעול בקוד המשפחה
-const SYNC_URL = 'https://kesef-sync-maman13.vercel.app/api/sync', FAM = 'kesef_family';
+const SYNC_URL = 'https://kesef-sync-maman13.vercel.app/api/sync', BRAIN_URL = 'https://kesef-sync-maman13.vercel.app/api/brain', FAM = 'kesef_family';
 const famCode = () => { try { return localStorage.getItem(FAM) || ''; } catch { return ''; } };
 function dbStore(db) { return {
   async load() {
@@ -1072,9 +1097,7 @@ function cloudPush(now) {
 async function claudeTurn(text) {
   const ctx = JSON.stringify(A.aiContext(S, today()), (k, v) => typeof v === 'number' && /amount|budget|spent|income|projected|end|balance|target|saved|monthly/i.test(k) ? Math.round(v) / 100 : v);
   const hist = S.chat.slice(-15, -1).map(m => (m.role === 'me' ? 'משתמש: ' : botName() + ': ') + m.text).join('\n');
-  const sys = `את/ה ${botName()}, הסוכן הפיננסי האישי של ${S.settings.names.a} ו${S.settings.names.b}, זוג ישראלי. עברית טבעית, חמה וקצרה, כמו חבר שמבין בכסף, עם הומור עדין. ` +
-    'כללים: 1) כל מספר מגיע מהנתונים או מחישוב שלהם; אם אין נתון אומרים שאין. 2) כשמבקשים לרשום, לתקן או להוסיף, משתמשים בכלים. קטגוריה לא ברורה (וולט: סופר או אוכל בחוץ?) שואלים קודם. ' +
-    '3) 1-4 משפטים אלא אם ביקשו פירוט. 4) לא נותנים ייעוץ השקעות. 5) עובדות חשובות שומרים עם remember. a = ' + S.settings.names.a + ', b = ' + S.settings.names.b + '. סכומים בשקלים.\nהנתונים:\n' + ctx;
+  const sys = advisorPrompt(ctx);
   const done = [];
   const tools = AI_TOOLS[0].functionDeclarations.map(f => ({ name: f.name, description: f.description, inputSchema: f.parameters,
     execute: input => { const act = toAction({ name: f.name, args: input }); const d = act ? runActions([act]) : ''; if (d) done.push(d); save(); return d || 'נכשל: פרמטרים לא תקינים'; } }));
