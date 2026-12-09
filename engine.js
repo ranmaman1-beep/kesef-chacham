@@ -173,13 +173,15 @@
     date: ['תאריך עסקה', 'תאריך רכישה', 'תאריך ערך', 'תאריך', 'date', 'transaction date'],
     desc: ['שם בית העסק', 'שם בית עסק', 'בית עסק', 'בית העסק', 'תיאור הפעולה', 'תיאור', 'תאור', 'פרטים', 'הפעולה', 'סוג פעולה', 'description', 'merchant', 'אסמכתא ותיאור'],
     charge: ['סכום חיוב', 'סכום החיוב', 'סכום לחיוב', 'חיוב בש"ח', 'סכום בש"ח', 'סכום', 'amount', 'charged amount'],
-    deal: ['סכום עסקה', 'סכום העסקה', 'סכום מקורי'],
+    deal: ['סכום עסקה', 'סכום העסקה', 'סכום מקורי', 'סכום קנייה', 'סכום רכישה'],
     debit: ['חובה', 'בחובה', 'debit'],
     credit: ['זכות', 'בזכות', 'credit'],
     extra: ['פירוט נוסף', 'הערות', 'סוג עסקה', 'פרטים נוספים', 'אופן תשלום', 'תשלומים'],
     sector: ['ענף', 'קטגוריה', 'category', 'תחום'],
     // תאריך החיוב זהה לכל השורות: משמש רק אם אין תאריך עסקה
-    billDate: ['תאריך חיוב', 'מועד חיוב', 'billing date'],
+    billDate: ['תאריך חיוב', 'מועד חיוב', 'חיוב לתאריך', 'billing date'],
+    discount: ['סכום הנחה'],
+    card: ['שם כרטיס', 'מספר כרטיס', '4 ספרות אחרונות'],
     balance: ['יתרה', 'יתרה בש"ח', 'יתרה משוערכת', 'יתרת עו"ש', 'balance']
   };
   function headerField(cell) {
@@ -191,22 +193,31 @@
     });
     return best;
   }
-  // מוצא את שורת הכותרת ומחזיר מיפוי עמודות. rows = מערך של מערכים
+  function rowMap(row) {
+    var map = {}, score = 0, foreign = false;
+    (row || []).forEach(function (cell, ci) {
+      if (typeof cell !== 'string') return;
+      var f = headerField(cell);
+      if (f && map[f] == null) { map[f] = ci; score++; }
+      if (/(חיוב|סכום).*(דולר|יורו|usd|eur|\$|€)/i.test(cell)) foreign = true;
+    });
+    if (map.date == null && map.billDate != null) map.date = map.billDate;
+    var ok = map.date != null && map.desc != null && (map.charge != null || map.debit != null || map.deal != null);
+    return ok ? { map: map, score: score + 2, foreign: foreign } : null;
+  }
+  /* מוצא את שורת הכותרת ומחזיר מיפוי עמודות. rows = מערך של מערכים.
+     בדוח עם כמה טבלאות (פועלים: בארץ / חו"ל / דולר / יורו) בוחרים את הכותרת שמתחתיה הכי הרבה תנועות */
   function detectColumns(rows) {
-    var bestRow = -1, bestMap = null, bestScore = 0;
-    for (var r = 0; r < Math.min(rows.length, 60); r++) {
-      var map = {}, score = 0;
-      (rows[r] || []).forEach(function (cell, ci) {
-        if (typeof cell !== 'string') return;
-        var f = headerField(cell);
-        if (f && map[f] == null) { map[f] = ci; score++; }
-      });
-      if (map.date != null && map.desc != null) score += 2;
-      if (score > bestScore) { bestScore = score; bestRow = r; bestMap = map; }
-    }
-    if (bestMap && bestMap.date == null && bestMap.billDate != null) bestMap.date = bestMap.billDate;
-    if (!bestMap || bestMap.date == null || bestMap.desc == null || (bestMap.charge == null && bestMap.debit == null && bestMap.deal == null)) return null;
-    return { headerRow: bestRow, map: bestMap };
+    var cands = [];
+    for (var r = 0; r < Math.min(rows.length, 200); r++) { var m = rowMap(rows[r]); if (m) { m.row = r; cands.push(m); } }
+    if (!cands.length) return null;
+    cands.forEach(function (c, i) {
+      var end = i + 1 < cands.length ? cands[i + 1].row : rows.length; c.n = 0;
+      for (var r = c.row + 1; r < end; r++) { var row = rows[r] || []; if (parseDate(row[c.map.date]) && String(row[c.map.desc] || '').trim()) c.n++; }
+    });
+    var best = cands.filter(function (c) { return !c.foreign; }).concat(cands.filter(function (c) { return c.foreign; }))
+      .reduce(function (b, c) { return (c.n > b.n || (c.n === b.n && c.score > b.score)) ? c : b; });
+    return { headerRow: best.row, map: best.map };
   }
 
   function hashStr(s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
@@ -214,17 +225,21 @@
   /* הופך שורות לתנועות. opts: {kind:'credit'|'bank', who, rules, existingKeys:Set, map, headerRow}
      מחזיר {txs, skipped, duplicates, settlements, incomes} */
   function rowsToTransactions(rows, opts) {
-    var map = opts.map, out = [], skipped = 0, dup = 0, seen = {}, existing = opts.existingKeys || new Set();
+    var map = opts.map, foreignSec = false, out = [], skipped = 0, dup = 0, seen = {}, existing = opts.existingKeys || new Set();
     var monthsCount = {};
     var parsed = [];
     for (var r = opts.headerRow + 1; r < rows.length; r++) {
       var row = rows[r] || [];
+      // כותרת של טבלה נוספת באותו דוח: ממפים מחדש. טבלה במטבע זר מדלגים (הסכום בה לא בשקלים)
+      var hm = rowMap(row);
+      if (hm && r > opts.headerRow) { map = hm.map; foreignSec = hm.foreign; continue; }
+      if (foreignSec) { if (parseDate(row[map.date])) skipped++; continue; }
       var date = parseDate(row[map.date]);
       var desc = String(row[map.desc] == null ? '' : row[map.desc]).trim();
       if (!date || !desc || /סה"?כ|סה״כ|total/i.test(desc)) { skipped++; continue; }
       var amt = null;
       if (map.charge != null) amt = toAg(row[map.charge]);
-      if ((amt == null || amt === 0) && map.deal != null) amt = toAg(row[map.deal]);
+      if ((amt == null || amt === 0) && map.deal != null) { amt = toAg(row[map.deal]); if (map.discount != null && amt && (toAg(row[map.discount]) || 0) >= amt) amt = 0; } // הנחה מלאה (דמי כרטיס בחינם): אין חיוב
       var signedFromDC = false;
       if (map.debit != null || map.credit != null) {
         var d = toAg(row[map.debit]) || 0, c = toAg(row[map.credit]) || 0;
@@ -237,7 +252,8 @@
       var inst = null, im = (extra + ' ' + desc).match(/תשלום\s*(\d+)\s*(?:מתוך|מ-|מ\s|\/|out of)\s*(\d+)/i);
       if (im && +im[2] > 1) inst = { n: +im[1], of: +im[2] };
       var sector = map.sector != null ? row[map.sector] : null;
-      parsed.push({ date: date, desc: desc, amt: amt, inst: inst, sector: sector, bal: map.balance != null ? toAg(row[map.balance]) : null });
+      var card = map.card != null && /^\d{4}$/.test(String(row[map.card]).trim()) ? 'כרטיס ' + String(row[map.card]).trim() : null;
+      parsed.push({ card: card, date: date, desc: desc, amt: amt, inst: inst, sector: sector, bal: map.balance != null ? toAg(row[map.balance]) : null });
       if (!inst || inst.n === 1) monthsCount[monthOf(date)] = (monthsCount[monthOf(date)] || 0) + 1;
     }
     // היתרה העדכנית: השורה האחרונה בתאריך המאוחר ביותר, לפי כיוון המיון של הדוח
@@ -264,7 +280,7 @@
       out.push({
         key: key, date: p.date, month: month, desc: p.desc, amount: p.amt, kind: kind, who: opts.who || 'joint',
         catId: cls.ask ? null : cls.catId, suggest: cls.options.length ? cls.options : (cls.catId ? [cls.catId] : []),
-        askReason: cls.ask ? cls.reason : '', confidence: cls.confidence, installment: p.inst, source: opts.kind, account: opts.account || undefined
+        askReason: cls.ask ? cls.reason : '', confidence: cls.confidence, installment: p.inst, source: opts.kind, account: opts.account || p.card || undefined
       });
     });
     return { txs: out, skipped: skipped, duplicates: dup, settlements: settlements, incomes: incomes, month: domMonth, balance: lastBalance };

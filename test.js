@@ -75,6 +75,16 @@ const cd2 = E.detectColumns(credit2);
 assert.strictEqual(E.rowsToTransactions(credit2, Object.assign({ kind: 'credit', rules: {} }, cd2)).txs[0].date, '2026-11-03');
 const credit3 = [['תאריך חיוב', 'שם בית העסק', 'סכום חיוב'], ['10/12/2026', 'ארומה', '18']];
 assert.strictEqual(E.detectColumns(credit3).map.date, 0, 'billing date is the fallback');
+// פועלים: כמה טבלאות בגיליון אחד, הכותרת הנכונה היא זו שיש מתחתיה תנועות; טבלת דולר מדלגים
+const poalim = [['שם כרטיס', 'חיוב קרוב', 'חיוב לתאריך'], ['8104', 100, 46365],
+  ['שם כרטיס', 'חיוב לתאריך', 'תאריך', 'שם בית עסק', "סכום חיוב בש''ח"], ['8104', 46365, 46363, 'WOLT', 75.92], ['8104', 46365, 46360, 'פז גז', 24.08],
+  ['שם כרטיס', 'חיוב לתאריך', 'תאריך', 'שם בית עסק', 'סכום קנייה', 'מטבע', 'סכום חיוב בדולר'], ['8104', 46365, 46361, 'AMAZON', 10, 'USD', 10],
+  ['שם כרטיס', 'חיוב לתאריך', 'תאריך', 'שם בית עסק', 'סכום קנייה', 'מטבע', 'סכום חיוב ביורו']];
+const pd = E.detectColumns(poalim);
+assert.strictEqual(pd.headerRow, 2, 'header with the most rows');
+assert.strictEqual(pd.map.date, 2, 'purchase date, not "חיוב לתאריך"');
+const pr = E.rowsToTransactions(poalim, { kind: 'credit', map: pd.map, headerRow: pd.headerRow, rules: [] });
+assert.deepStrictEqual(pr.txs.map(t => [t.date, t.amount, t.account]), [['2026-12-07', 7592, 'כרטיס 8104'], ['2026-12-04', 2408, 'כרטיס 8104']]);
 
 // סוכנים
 const s = E.emptyState();

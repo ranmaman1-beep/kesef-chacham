@@ -722,8 +722,9 @@ function finishStatements() {
   go(q ? 'agents' : 'home', q ? { aseg: 'q' } : {});
 }
 // "כרטיס 1234" מתוך שורות הפתיחה של הדוח, כדי שנדע מאיזה כרטיס כל תנועה
-function guessAccount(rows, headerRow, kind) {
+function guessAccount(rows, headerRow, kind, map) {
   if (kind === 'bank') return 'עו"ש';
+  if (map && map.card != null) { const cs = [...new Set(rows.slice(headerRow + 1).map(r => String((r || [])[map.card] || '').trim()).filter(v => /^\d{4}$/.test(v)))]; if (cs.length === 1) return 'כרטיס ' + cs[0]; if (cs.length > 1) return ''; }
   const top = rows.slice(0, Math.max(headerRow, 1)).map(r => (r || []).join(' ')).join(' ');
   const m = top.match(/(?:כרטיס|card|מסתיים)[^\d]{0,25}(\d{4})(?!\d)/i);
   return m ? 'כרטיס ' + m[1] : '';
@@ -737,7 +738,7 @@ async function readSheets(file) {
   }
   toast('קורא את הקובץ...');
   await loadScript(XLSX_URL);
-  const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+  const wb = XLSX.read(buf, { type: 'array' }); // מספרי תאריך של אקסל, לא Date: ה-Date של הספרייה יוצא יום אחד מוקדם בשעון ישראל
   return wb.SheetNames.map(n => ({ name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }) }));
 }
 function parseCSV(text) {
@@ -757,7 +758,7 @@ function parseCSV(text) {
 }
 function importSheet(fileName, rows, det) {
   const kind0 = det.map.debit != null || det.map.credit != null || det.map.balance != null ? 'bank' : 'credit';
-  const st = { kind: kind0, who: 'joint', headerRow: det.headerRow, map: { ...det.map }, account: guessAccount(rows, det.headerRow, kind0) };
+  const st = { kind: kind0, who: 'joint', headerRow: det.headerRow, map: { ...det.map }, account: guessAccount(rows, det.headerRow, kind0, det.map) };
   const known = [...new Set(live(S.tx).map(t => t.account).filter(Boolean))];
   const panelBody = h('div', {});
   const FIELDS = [['date', 'תאריך', 1], ['desc', 'שם העסק / תיאור', 1], ['charge', 'סכום חיוב', 0], ['deal', 'סכום עסקה (גיבוי)', 0], ['debit', 'חובה (בנק)', 0], ['credit', 'זכות (בנק)', 0], ['extra', 'פירוט נוסף / תשלומים', 0], ['sector', 'ענף (מחברת האשראי)', 0]];
