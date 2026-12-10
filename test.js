@@ -136,6 +136,10 @@ a.tx.push({ id: 'x', desc: 'ישן', updatedAt: 1 }); b.tx.push({ id: 'x', desc:
 const m = E.merge(a, b).state;
 assert.strictEqual(m.tx.length, 2); assert.strictEqual(m.tx.find(t => t.id === 'x').desc, 'חדש');
 
+{ const s = E.emptyState(); const ar = s.categories.find(c => c.id === 'arnona'); ar.budget = 35500; ar.every = 2;
+  s.tx.push({ id: 'ar1', month: '2026-11', date: '2026-11-17', amount: 70990, kind: 'expense', catId: 'arnona' });
+  assert.ok(!E.watchdog(s, '2026-11', '2026-12-10').some(a => a.catId === 'arnona'), 'bi-monthly 709.90 is within 2 x 355');
+  ar.every = undefined; assert.ok(E.watchdog(s, '2026-11', '2026-12-10').some(a => a.catId === 'arnona' && a.level === 'red'), 'monthly: overrun'); }
 console.log('engine OK');
 
 // ---------- שכבת הסוכנים ----------

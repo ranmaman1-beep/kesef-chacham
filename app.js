@@ -188,12 +188,12 @@ function alertCard(a) {
     h('div', { class: 'grow' }, h('div', { class: 'agent-tag' }, ic('bot', 'sm'), agentName), h('h3', {}, a.title), h('p', {}, a.body), acts.length ? h('div', { class: 'acts' }, acts) : null));
 }
 function budRow(c, spent) {
-  const r = c.budget ? spent / c.budget : 0;
+  const cb = E.budgetFor(c, spent), r = cb ? spent / cb : 0;
   return h('button', { class: 'bud', onclick: () => editBudget(c) },
     h('div', { class: 'chip-ico', style: '--hue:' + hue(c.id) }, ic(c.icon)),
     h('div', { class: 'grow' },
-      h('div', { class: 'row between' }, h('span', { class: 't ell' }, c.name), h('span', { class: 's' }, money(spent), c.budget ? [' / ', money(c.budget)] : ' · אין תקציב')),
-      c.budget ? h('div', { class: 'bar', role: 'progressbar', 'aria-valuenow': Math.round(r * 100), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': c.name }, h('i', { class: r > 1.02 ? 'r' : r > .8 && c.group !== 'fixed' ? 'w' : '', style: 'width:' + Math.min(100, r * 100) + '%' })) : null));
+      h('div', { class: 'row between' }, h('span', { class: 't ell' }, c.name), h('span', { class: 's' }, money(spent), cb ? [' / ', money(cb)] : ' · אין תקציב', c.every > 1 ? ' · כל ' + c.every + ' חודשים' : '')),
+      cb ? h('div', { class: 'bar', role: 'progressbar', 'aria-valuenow': Math.round(r * 100), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': c.name }, h('i', { class: r > 1.02 ? 'r' : r > .8 && c.group !== 'fixed' ? 'w' : '', style: 'width:' + Math.min(100, r * 100) + '%' })) : null));
 }
 function vHome() {
   const m = ui.month, t = today(), fc = E.forecast(S, m, t), left = fc.income - fc.spent - fc.debts;
@@ -514,12 +514,14 @@ function editBudget(c) {
   const hist = [1, 2, 3].map(k => E.spentByCat(S, E.addMonths(ui.month, -k))[c.id] || 0).filter(Boolean);
   const avg = hist.length ? Math.round(hist.reduce((a, b) => a + b, 0) / hist.length) : 0;
   const nm = h('input', { class: 'in', value: c.name, 'aria-label': 'שם הקטגוריה' });
+  const ev = h('select', { class: 'in', 'aria-label': 'כל כמה זמן מגיע חיוב' }, [[1, 'כל חודש'], [2, 'כל חודשיים (ארנונה, מים)'], [3, 'כל 3 חודשים'], [6, 'כל חצי שנה'], [12, 'פעם בשנה']].map(([v, l]) => h('option', { value: v, selected: (c.every || 1) === v || null }, l)));
   sheet('תקציב: ' + c.name, h('div', {}, inp,
     avg ? h('button', { class: 'chip', style: 'margin:10px auto 0;display:flex', onclick: () => inp.value = Math.ceil(avg / 5000) * 50 }, 'ממוצע ' + hist.length + ' חודשים: ' + E.fmt(avg) + ' · השתמש') : null,
     h('label', { class: 'f' }, 'שם'), nm,
+    h('label', { class: 'f' }, 'החיוב מגיע'), ev, h('p', { class: 'small muted', style: 'margin:4px 0 0' }, 'התקציב נשאר חודשי. בחודש שבו מגיע חיוב של כמה חודשים, הוא נבדק מול התקציב של כל התקופה, ולא נחשב חריגה.'),
     h('div', { class: 'row', style: 'margin-top:16px;gap:8px' },
       h('button', { class: 'btn d', 'aria-label': 'מחיקת קטגוריה', onclick: async () => { if (await ask('למחוק את הקטגוריה "' + c.name + '"? תנועות שלה יחזרו לסיווג.')) { c.deleted = true; touch(c); S.tx.forEach(t => { if (t.catId === c.id) { t.catId = null; touch(t); } }); save(); closeSheet(); render(); } } }, ic('trash')),
-      h('button', { class: 'btn p w', onclick: () => { c.budget = Math.max(0, E.toAg(inp.value) || 0); c.name = nm.value.trim() || c.name; touch(c); save(); closeSheet(); render(); toast('נשמר'); } }, ic('check'), 'שמירה'))));
+      h('button', { class: 'btn p w', onclick: () => { c.budget = Math.max(0, E.toAg(inp.value) || 0); c.name = nm.value.trim() || c.name; c.every = +ev.value > 1 ? +ev.value : undefined; touch(c); save(); closeSheet(); render(); toast('נשמר'); } }, ic('check'), 'שמירה'))));
 }
 function editCategory() {
   let group = 'variable'; const nm = h('input', { class: 'in', placeholder: 'למשל: חתונות', 'aria-label': 'שם' });
@@ -684,7 +686,7 @@ function reportView(month) {
   const recs = r.recs.length ? h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'המלצות לחודש הבא')), r.recs.map(x => h('div', { class: 'note' }, h('span', { style: 'color:var(--violet)' }, ic('sparkles', 'sm')), h('span', {}, x)))) : null;
   const spent = E.spentByCat(S, month), byCat = Object.keys(spent).filter(id => spent[id] > 0).sort((a, b) => spent[b] - spent[a]).slice(0, 8), mx = Math.max(1, ...byCat.map(id => Math.max(spent[id], (cm[id] || {}).budget || 0)));
   const bars = byCat.length ? h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'לאן הלך הכסף')),
-    byCat.map(id => { const c = cm[id], b = c && c.budget; return h('div', { style: 'margin:10px 0' }, h('div', { class: 'row between small' }, h('span', {}, c ? c.name : 'לא מסווג'), h('span', {}, money(spent[id]), b ? [' / ', money(b)] : '')),
+    byCat.map(id => { const c = cm[id], b = c && E.budgetFor(c, spent[id]); return h('div', { style: 'margin:10px 0' }, h('div', { class: 'row between small' }, h('span', {}, c ? c.name : 'לא מסווג'), h('span', {}, money(spent[id]), b ? [' / ', money(b)] : '')),
       h('div', { class: 'bar', style: 'position:relative' }, h('i', { class: b && spent[id] > b ? 'r' : '', style: 'width:' + spent[id] / mx * 100 + '%' }), b ? h('span', { 'aria-hidden': 'true', style: `position:absolute;top:-2px;bottom:-2px;inset-inline-start:${b / mx * 100}%;width:2px;background:#fff;opacity:.7` }) : null)); })) : null;
   const who = Object.keys(r.byWho).length > 1 ? h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'לפי מי הוציא')), Object.entries(r.byWho).map(([w, s]) => h('div', { class: 'row between note' }, h('span', {}, name(w)), money(s)))) : null;
   const top = r.top.length ? h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'העסקים הגדולים')), r.top.map(t => h('div', { class: 'row between note' }, h('span', { class: 'ell' }, t.name + ' (' + t.n + ')'), money(t.sum)))) : null;
@@ -1102,7 +1104,7 @@ const AI_TOOLS = [{ functionDeclarations: [
   { name: 'add_expense', description: 'רישום הוצאה', parameters: { type: 'object', properties: { amount_ils: { type: 'number' }, description: { type: 'string' }, category_id: { type: 'string', description: 'id מהרשימה, או ריק אם לא ברור' }, date: { type: 'string', description: 'YYYY-MM-DD' }, who: { type: 'string', enum: ['a', 'b', 'joint'] } }, required: ['amount_ils', 'description'] } },
   { name: 'add_income', description: 'רישום הכנסה, גם משוערת/עתידית', parameters: { type: 'object', properties: { amount_ils: { type: 'number' }, who: { type: 'string', enum: ['a', 'b', 'joint'] }, month: { type: 'string', description: 'YYYY-MM' }, source: { type: 'string' }, expected: { type: 'boolean', description: 'true אם זו הערכה ועוד לא נכנס' } }, required: ['amount_ils', 'who'] } },
   { name: 'set_balance', description: 'עדכון היתרה בעו"ש (מינוס = מספר שלילי)', parameters: { type: 'object', properties: { balance_ils: { type: 'number' } }, required: ['balance_ils'] } },
-  { name: 'set_budget', description: 'שינוי תקציב חודשי לקטגוריה', parameters: { type: 'object', properties: { category_id: { type: 'string' }, amount_ils: { type: 'number' } }, required: ['category_id', 'amount_ils'] } },
+  { name: 'set_budget', description: 'שינוי תקציב חודשי לקטגוריה. every_months: כל כמה חודשים מגיע החיוב (ארנונה ומים כל 2): אז חיוב כפול בחודש החיוב אינו חריגה. amount_ils תמיד לחודש אחד', parameters: { type: 'object', properties: { category_id: { type: 'string' }, amount_ils: { type: 'number' }, every_months: { type: 'integer' } }, required: ['category_id', 'amount_ils'] } },
   { name: 'categorize', description: 'שינוי קטגוריה של תנועה קיימת', parameters: { type: 'object', properties: { tx_id: { type: 'string' }, category_id: { type: 'string' } }, required: ['tx_id', 'category_id'] } },
   { name: 'delete_transaction', description: 'מחיקת תנועה', parameters: { type: 'object', properties: { tx_id: { type: 'string' } }, required: ['tx_id'] } },
   { name: 'add_goal', description: 'יעד: save=חיסכון, balance=יתרה בעו"ש, limit=תקרת הוצאה חודשית', parameters: { type: 'object', properties: { name: { type: 'string' }, target_ils: { type: 'number' }, type: { type: 'string', enum: ['save', 'balance', 'limit'] }, category_id: { type: 'string' }, deadline: { type: 'string', description: 'YYYY-MM' } }, required: ['name', 'target_ils'] } },
@@ -1115,7 +1117,7 @@ function toAction(c) {
   const a = c.args || {}, ag = v => Math.round(Number(v) * 100);
   return ({ add_expense: { type: 'addTx', amount: ag(a.amount_ils), desc: a.description, catId: a.category_id || null, date: a.date, who: a.who, ask: !a.category_id },
     add_income: { type: 'addIncome', amount: ag(a.amount_ils), who: a.who, month: a.month, source: a.source, expected: a.expected },
-    set_balance: { type: 'setBalance', balance: ag(a.balance_ils) }, set_budget: { type: 'setBudget', catId: a.category_id, amount: ag(a.amount_ils) },
+    set_balance: { type: 'setBalance', balance: ag(a.balance_ils) }, set_budget: { type: 'setBudget', catId: a.category_id, amount: ag(a.amount_ils), every: a.every_months },
     categorize: { type: 'categorize', txId: a.tx_id, catId: a.category_id }, delete_transaction: { type: 'deleteTx', txId: a.tx_id },
     add_goal: { type: 'addGoal', name: a.name, target: ag(a.target_ils), goalType: a.type, catId: a.category_id, deadline: a.deadline },
     deposit_to_goal: { type: 'deposit', goalId: a.goal_id, amount: ag(a.amount_ils) }, move_month: { type: 'moveMonth', from: a.from_month, to: a.to_month, what: a.what }, remember: { type: 'remember', text: a.fact }, forget: { type: 'forget', text: a.fact } })[c.name];
@@ -1143,8 +1145,15 @@ async function aiTurn(text) {
   for (let i = 0; i < 5; i++) {
     const req = { systemInstruction: { parts: [{ text: sys }] }, contents, tools: AI_TOOLS, generationConfig: ai.key ? { temperature: 0.5 } : { temperature: 0.5, thinkingConfig: { thinkingLevel: 'low' } } }; // low: כ-2 פי מהר, אותה איכות (נבדק)
     // מפתח אישי: ישר ל-Google. אחרת: דרך השרת המשפחתי, שמחזיק את המפתח החינמי
-    const r = ai.key ? await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key }, body: JSON.stringify(req), signal: AbortSignal.timeout(30000) })
-      : await fetch(BRAIN_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ h: famCode(), model: BRAIN_MODEL, body: req }), signal: AbortSignal.timeout(30000) });
+    const call = () => ai.key ? fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key }, body: JSON.stringify(req), signal: AbortSignal.timeout(30000) })
+      : fetch(BRAIN_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ h: famCode(), model: BRAIN_MODEL, body: req }), signal: AbortSignal.timeout(30000) });
+    // באייפון חיבור שנקטע (מעבר רשת, האפליקציה ברקע) נראה כ-TypeError: מנסים שוב, ואם האפליקציה ברקע מחכים שתחזור
+    let r;
+    try { r = await call(); } catch (e) {
+      if (e.name !== 'TypeError') throw e;
+      if (document.hidden) await new Promise(ok => document.addEventListener('visibilitychange', function f() { if (!document.hidden) { document.removeEventListener('visibilitychange', f); ok(); } }));
+      await new Promise(ok => setTimeout(ok, 800)); r = await call();
+    }
     if (!r.ok) throw new Error(!ai.key && r.status === 403 ? 'קוד המשפחה עוד לא נשמר בשרת, נסו שוב בעוד רגע' : r.status === 503 ? 'המוח החכם עוד לא הופעל בשרת' : r.status === 400 || r.status === 403 ? 'המפתח או שם המודל לא תקינים' : r.status === 429 ? 'עברתם את המכסה החינמית לרגע' : 'שגיאה ' + r.status);
     const j = await r.json(), parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
     const calls = parts.filter(p => p.functionCall).map(p => p.functionCall);

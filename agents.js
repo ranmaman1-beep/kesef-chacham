@@ -81,7 +81,7 @@
     // 5. קטגוריות שחורגות שוב ושוב
     live(state.categories).forEach(function (c) {
       if (!c.budget) return;
-      var over = months.filter(function (m) { return (E.spentByCat(state, m)[c.id] || 0) > c.budget; }).length;
+      var over = months.filter(function (m) { var sm = E.spentByCat(state, m)[c.id] || 0; return sm > E.budgetFor(c, sm); }).length;
       if (over >= 2 && c.id !== 'eatout') tips.push({ id: 'over-' + c.id, title: c.name + ': חריגה חוזרת', body: 'חרגתם ב-' + over + ' מתוך 3 החודשים האחרונים (ממוצע ' + fmt(avg(c.id)) + ' מול תקציב ' + fmt(c.budget) + '). או שהתקציב לא מציאותי, או שכדאי לקבוע תקרה שבועית של ' + fmt(Math.round(c.budget / 4.3)) + '.', monthly: Math.max(0, avg(c.id) - c.budget) });
     });
     // 6. ביטוחים וסלולר: השוואת מחירים פעם בשנה
@@ -303,8 +303,8 @@
     }
     // שאלות
     if (has('כמה נשאר|כמה הוצאנו|כמה הוצאתי|כמה יצא|כמה שילמנו|כמה הלך') && cat) {
-      var s = E.spentByCat(state, month)[cat.id] || 0;
-      return R(cat.name + ' ב' + E.monthName(month) + ': הוצאתם ' + fmt(s) + (cat.budget ? ' מתוך ' + fmt(cat.budget) + '. ' + (s > cat.budget ? 'חריגה של ' + fmt(s - cat.budget) + '.' : 'נשארו ' + fmt(cat.budget - s) + '.') : '. אין לקטגוריה הזו תקציב. רוצים לקבוע? כתבו "תקציב ' + cat.name + ' 500".'));
+      var s = E.spentByCat(state, month)[cat.id] || 0, cbud = E.budgetFor(cat, s);
+      return R(cat.name + ' ב' + E.monthName(month) + ': הוצאתם ' + fmt(s) + (cbud ? ' מתוך ' + fmt(cbud) + '. ' + (s > cbud ? 'חריגה של ' + fmt(s - cbud) + '.' : 'נשארו ' + fmt(cat.budget - s) + '.') : '. אין לקטגוריה הזו תקציב. רוצים לקבוע? כתבו "תקציב ' + cat.name + ' 500".'));
     }
     if (has('צפי|סוף החודש|תחזית|מה יהיה|יהיה בחשבון|מצב החשבון')) {
       var cf = cashForecast(state, today);
@@ -337,7 +337,7 @@
       case 'categorize': { var t = state.tx.find(function (x) { return x.id === a.txId; }); if (!t || !E.catMap(state)[a.catId]) return { ok: false }; var prev = t.catId; t.catId = a.catId; t.askReason = ''; touch(t); return { ok: true, undo: function () { t.catId = prev; touch(t); } }; }
       case 'addIncome': { if (!(a.amount > 0)) return { ok: false, text: 'סכום לא תקין' }; var inc = touch({ id: E.uid(), month: a.month || monthOf(today), amount: Math.round(a.amount), who: a.who || 'a', source: a.source || 'משכורת', expected: !!a.expected }); state.incomes.push(inc); return { ok: true, undo: function () { inc.deleted = true; touch(inc); } }; }
       case 'setBalance': { var pb = state.bank ? Object.assign({}, state.bank) : null; state.bank = { balance: Math.round(a.balance), asOf: a.asOf || today, updatedAt: now }; return { ok: true, undo: function () { state.bank = pb; } }; }
-      case 'setBudget': { var c = E.catMap(state)[a.catId]; if (!c || !(a.amount >= 0)) return { ok: false }; var pv = c.budget; c.budget = Math.round(a.amount); touch(c); return { ok: true, undo: function () { c.budget = pv; touch(c); } }; }
+      case 'setBudget': { var c = E.catMap(state)[a.catId]; if (!c || !(a.amount >= 0)) return { ok: false }; var pv = c.budget, pe = c.every; c.budget = Math.round(a.amount); if (a.every) c.every = a.every > 1 ? a.every : undefined; touch(c); return { ok: true, undo: function () { c.budget = pv; c.every = pe; touch(c); } }; }
       case 'addGoal': { var g = touch({ id: E.uid(), name: String(a.name || 'יעד').slice(0, 40), target: Math.round(a.target || 0), saved: Math.round(a.saved || 0), type: a.goalType || 'save', catId: a.catId || null, deadline: a.deadline || null }); state.goals.push(g); return { ok: true, undo: function () { g.deleted = true; touch(g); } }; }
       case 'deposit': { var gg = state.goals.find(function (x) { return x.id === a.goalId; }); if (!gg) return { ok: false }; gg.saved = (gg.saved || 0) + Math.round(a.amount); touch(gg); return { ok: true, undo: function () { gg.saved -= Math.round(a.amount); touch(gg); } }; }
       case 'remember': { state.memory = state.memory || []; var m = { id: E.uid(), text: String(a.text).slice(0, 200), t: now, updatedAt: now }; state.memory.push(m); return { ok: true, undo: function () { m.deleted = true; m.updatedAt = Date.now(); } }; }
@@ -363,7 +363,7 @@
       today: today, names: state.settings.names, month: month,
       income: fc.income, spent: fc.spent, projectedEndOfMonth: fc.projectedBalance, bank: state.bank || null,
       forecast: cf ? cf.months.map(function (x) { return { month: x.month, end: x.end }; }) : null,
-      categories: live(state.categories).map(function (c) { return { id: c.id, name: c.name, budget: c.budget || 0, spent: spent[c.id] || 0 }; }),
+      categories: live(state.categories).map(function (c) { return { id: c.id, name: c.name, budget: E.budgetFor(c, spent[c.id] || 0), monthlyBudget: c.budget || 0, billedEveryMonths: c.every || 1, spent: spent[c.id] || 0 }; }),
       jobs: live(state.jobs || []).map(function (j) { return { who: j.who, name: j.name, type: j.type, rate: j.rate, units: j.units, extra: j.extra || 0, payDay: j.payDay, monthlyEstimate: E.jobEstimate(j) }; }),
       fixed: live(state.fixed).map(function (f) { return { name: f.name, amount: f.amount }; }),
       debts: live(state.debts).map(function (d) { return { name: d.name, balance: d.balance, monthly: d.monthly }; }),

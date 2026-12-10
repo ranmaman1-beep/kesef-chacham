@@ -421,6 +421,8 @@
   function monthsBetween(a, b) { return (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7)); }
 
   // ---------- הסוכנים ----------
+  /* תקציב לחודש מסוים. קטגוריה שמחויבת כל כמה חודשים (ארנונה כל חודשיים): בחודש שיש בו חיוב, התקציב הוא של כל התקופה */
+  function budgetFor(c, spent) { return c && c.budget && c.every > 1 && spent > 0 ? c.budget * c.every : (c && c.budget) || 0; }
   /* שומר החריגות: מחזיר רשימת התראות {level:'red'|'amber'|'info'|'good', agent, title, body, catId?, txId?} */
   function watchdog(state, month, today) {
     var alerts = [], spent = spentByCat(state, month), cats = catMap(state);
@@ -428,10 +430,10 @@
     var day = isCurrent ? +today.slice(8, 10) : dim, pace = day / dim;
     state.categories.forEach(function (c) {
       if (c.deleted || !c.budget) return;
-      var s = spent[c.id] || 0, r = s / c.budget;
-      if (r > (c.group === 'fixed' ? 1.02 : 1)) alerts.push({ level: 'red', agent: 'watch', catId: c.id, title: c.name + ': חריגה של ' + fmt(s - c.budget), body: 'הוצאתם ' + fmt(s) + ' מתוך ' + fmt(c.budget) + ' (' + Math.round(r * 100) + '%).' });
+      var s = spent[c.id] || 0, cb = budgetFor(c, s), r = s / cb;
+      if (r > (c.group === 'fixed' ? 1.02 : 1)) alerts.push({ level: 'red', agent: 'watch', catId: c.id, title: c.name + ': חריגה של ' + fmt(s - cb), body: 'הוצאתם ' + fmt(s) + ' מתוך ' + fmt(cb) + ' (' + Math.round(r * 100) + '%).' });
       else if (isCurrent && c.group !== 'fixed' && r > pace + 0.2 && r > 0.5) alerts.push({ level: 'amber', agent: 'watch', catId: c.id, title: c.name + ': קצב מהיר', body: Math.round(r * 100) + '% מהתקציב נוצל, ועברו רק ' + Math.round(pace * 100) + '% מהחודש. בקצב הזה תגיעו לכ-' + fmt(Math.round(s / pace)) + ' עד סוף החודש.' });
-      else if (r >= 0.8 && c.group !== 'fixed') alerts.push({ level: 'amber', agent: 'watch', catId: c.id, title: c.name + ': נשארו ' + fmt(c.budget - s), body: Math.round(r * 100) + '% מהתקציב כבר נוצל.' });
+      else if (r >= 0.8 && c.group !== 'fixed') alerts.push({ level: 'amber', agent: 'watch', catId: c.id, title: c.name + ': נשארו ' + fmt(cb - s), body: Math.round(r * 100) + '% מהתקציב כבר נוצל.' });
     });
     // הוצאה חריגה: גבוהה פי 3 מהחציון של הקטגוריה ב-3 החודשים הקודמים
     var hist = {};
@@ -516,14 +518,15 @@
     var notes = [], over = [], under = [];
     var ready = { incomes: inc > 0, imports: state.tx.some(function (t) { return !t.deleted && t.month === month && t.source !== 'manual'; }), pending: txs.filter(function (t) { return !t.catId; }).length };
     state.categories.forEach(function (c) {
-      if (c.deleted) return; var s = spent[c.id] || 0;
-      if (c.budget && s > c.budget) over.push({ cat: c, spent: s, over: s - c.budget });
-      else if (c.budget && s < c.budget * 0.7) under.push({ cat: c, spent: s, saved: c.budget - s });
+      if (c.deleted) return; var s = spent[c.id] || 0, cb = budgetFor(c, s);
+      if (c.every > 1 && !s) return; // חודש בלי חיוב של קטגוריה דו-חודשית: לא "חיסכון"
+      if (cb && s > cb) over.push({ cat: c, spent: s, over: s - cb, budget: cb });
+      else if (cb && s < cb * 0.7) under.push({ cat: c, spent: s, saved: cb - s });
     });
     over.sort(function (a, b) { return b.over - a.over; });
     over.forEach(function (o) {
       var big = txs.filter(function (t) { return t.catId === o.cat.id; }).sort(function (a, b) { return b.amount - a.amount; })[0];
-      notes.push({ level: 'red', text: o.cat.name + ': חריגה של ' + fmt(o.over) + ' (' + fmt(o.spent) + ' מול ' + fmt(o.cat.budget) + ')' + (big ? '. ההוצאה הגדולה: ' + big.desc + ' ' + fmt(big.amount) + ' ב-' + big.date.slice(8) + '/' + big.date.slice(5, 7) : '') });
+      notes.push({ level: 'red', text: o.cat.name + ': חריגה של ' + fmt(o.over) + ' (' + fmt(o.spent) + ' מול ' + fmt(o.budget) + ')' + (big ? '. ההוצאה הגדולה: ' + big.desc + ' ' + fmt(big.amount) + ' ב-' + big.date.slice(8) + '/' + big.date.slice(5, 7) : '') });
     });
     var unexpected = txs.filter(function (t) { return t.unexpected || t.catId === 'misc'; });
     if (unexpected.length) notes.push({ level: 'amber', text: (unexpected.length === 1 ? 'הוצאה לא צפויה אחת' : unexpected.length + ' הוצאות לא צפויות') + ' בסך ' + fmt(unexpected.reduce(function (s, t) { return s + t.amount; }, 0)) + ' (' + unexpected.slice(0, 3).map(function (t) { return t.desc; }).join(', ') + ')' });
@@ -593,7 +596,7 @@
     norm: norm, merchantKey: merchantKey, classify: classify, detectColumns: detectColumns, rowsToTransactions: rowsToTransactions, matchSettlements: matchSettlements, pdfRows: pdfRows, curCode: curCode,
     HEADER_ALIASES: HEADER_ALIASES, spentByCat: spentByCat, incomeTotal: incomeTotal, activeTx: activeTx, fixedStatus: fixedStatus,
     watchdog: watchdog, paymentsAgent: paymentsAgent, incomeAgent: incomeAgent, forecast: forecast, monthlyReport: monthlyReport,
-    reportDue: reportDue, merge: merge, uid: uid, emptyState: emptyState, catMap: catMap, budgetTotal: budgetTotal, HEB_MONTHS: HEB_MONTHS, jobEstimate: jobEstimate
+    reportDue: reportDue, merge: merge, uid: uid, emptyState: emptyState, catMap: catMap, budgetFor: budgetFor, budgetTotal: budgetTotal, HEB_MONTHS: HEB_MONTHS, jobEstimate: jobEstimate
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(this);
