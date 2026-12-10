@@ -831,6 +831,7 @@ function importSheet(fileName, rows, det) {
     rec.matches.forEach(({ existing, incoming }) => Object.assign(existing, { key: incoming.key, matchedKey: incoming.key, date: incoming.date, month: incoming.month, statementDesc: incoming.desc, updatedAt: now }));
     const importId = 'imp' + now.toString(36);
     rec.toAdd.forEach(t => S.tx.push(Object.assign(t, { id: E.uid(), updatedAt: now, pendingIncome: t.kind === 'income', importId, importName: fileName })));
+    E.matchSettlements(S, now); // חיובי כרטיס שכבר ירדו מהעו"ש לא יורדו שוב בתחזית
     // יתרה מהדוח: רק אם היא עדכנית יותר ממה שכבר ידוע
     if (st.kind === 'bank' && res.balance && (!S.bank || !S.bank.asOf || res.balance.asOf >= S.bank.asOf)) A.applyAction(S, { type: 'setBalance', balance: res.balance.balance, asOf: res.balance.asOf }, today());
     save();

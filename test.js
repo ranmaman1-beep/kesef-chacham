@@ -185,4 +185,13 @@ assert.strictEqual(A.cashForecast(s3, T).months[1].income, 1400000, 'entered inc
 { const s = E.emptyState(); s.bank = { balance: 140478, asOf: '2026-12-09' }; s.tx.push({ id: 'c', month: '2026-11', source: 'credit', kind: 'expense', amount: 1153522 });
   assert.strictEqual(A.cashForecast(s, '2026-12-10').months[0].end, 140478 - 1153522, 'balance from 9/12 does not include the card charge of 10/12');
   s.bank.asOf = '2026-12-10'; assert.strictEqual(A.cashForecast(s, '2026-12-10').months[0].end, 140478, 'balance from the 10th already includes it'); }
+{ // חיוב של 1,221.80 ב-2/12 בעו"ש = הקניות של אוקטובר פחות החזר; לא מורידים אותן שוב בתחזית
+  const s = E.emptyState(); s.bank = { balance: 140478, asOf: '2026-12-09' };
+  s.tx.push({ id: 'a1', month: '2026-11', date: '2026-10-05', source: 'credit', kind: 'expense', amount: 123033, account: 'מצר' },
+    { id: 'a2', month: '2026-11', date: '2026-11-24', source: 'credit', kind: 'refund', amount: -853, account: 'מצר' },
+    { id: 'b1', month: '2026-11', date: '2026-11-20', source: 'credit', kind: 'expense', amount: 500000, account: 'רן', billDate: '2026-12-10' },
+    { id: 's1', month: '2026-11', date: '2026-12-02', source: 'bank', kind: 'settlement', amount: 122180 });
+  assert.strictEqual(E.matchSettlements(s), 2, 'two card tx paid by the 2/12 charge');
+  assert.ok(s.tx[0].paidBy === 's1' && !s.tx[2].paidBy);
+  assert.strictEqual(A.cashForecast(s, '2026-12-10').months[0].end, 140478 - 500000, 'only the unpaid statement (billed 10/12) comes off'); }
 console.log('agents OK');

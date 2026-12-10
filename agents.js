@@ -23,7 +23,12 @@
     /* חיוב האשראי של החודש הקודם יורד מהעו"ש ביום החיוב. מורידים אותו כל עוד היתרה הידועה היא מלפני יום החיוב
        (יתרה מדוח בנק של ה-9 עוד לא כוללת את החיוב של ה-10, גם אם היום כבר ה-10) */
     var chargeDate = month + '-' + (cardDay < 10 ? '0' : '') + cardDay;
-    var prevCard = (bank.asOf ? bank.asOf < chargeDate : day < cardDay) ? sum(live(state.tx).filter(function (t) { return t.month === addMonths(month, -1) && t.source === 'credit' && (t.kind === 'expense' || t.kind === 'refund'); }), function (t) { return t.amount; }) : 0;
+    var monthEnd = month + '-31', known = bank.asOf || today;
+    var prevCard = sum(live(state.tx).filter(function (t) {
+      if (t.source !== 'credit' || t.paidBy || (t.kind !== 'expense' && t.kind !== 'refund')) return false; // paidBy: כבר ירד מהעו"ש (נמצא בדוח הבנק)
+      if (t.billDate) return t.billDate > known && t.billDate <= monthEnd; // תאריך חיוב ידוע: יורד אם הוא אחרי היתרה הידועה ועד סוף החודש
+      return t.month === addMonths(month, -1) && (bank.asOf ? bank.asOf < chargeDate : day < cardDay);
+    }), function (t) { return t.amount; });
     // משכורת ממקום עבודה שעוד לא הוזנה החודש ויום התשלום שלה עוד לפנינו
     var jobs = live(state.jobs || []), amt = function (i) { return i.amount; };
     var jobNow = 0;
@@ -32,7 +37,7 @@
     var lines = [{ label: 'יתרה נוכחית', v: bank.balance }];
     if (expectedNow) lines.push({ label: 'משכורות צפויות', v: expectedNow });
     if (jobNow) lines.push({ label: 'משכורות לפי מקומות העבודה (עוד לא הוזנו)', v: jobNow });
-    if (prevCard) lines.push({ label: 'חיוב אשראי ב-' + cardDay + ' לחודש', v: -prevCard });
+    if (prevCard) lines.push({ label: 'חיובי אשראי שעוד לא ירדו', v: -prevCard });
     if (unpaidFixed) lines.push({ label: 'קבועות שעוד לא ירדו', v: -unpaidFixed });
     if (debts) lines.push({ label: 'החזרי הלוואות', v: -debts });
     var ia = E.incomeAgent(state, month), months = [{ month: month, end: endNow, lines: lines }];

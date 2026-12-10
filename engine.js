@@ -258,6 +258,37 @@
     return out;
   }
 
+  /* חיובי כרטיס שכבר ירדו: כל חיוב של חברת אשראי בדוח העו"ש (settlement) מחפש קבוצת תנועות אשראי שסכומה שווה לו
+     (עד שקל הפרש): קודם לפי כרטיס + תאריך חיוב, ואם אין תאריך חיוב, לפי כרטיס + חודש. התנועות מסומנות paidBy, והתחזית לא מורידה אותן שוב.
+     מחזיר את מספר התנועות שסומנו */
+  function matchSettlements(state, now) {
+    now = now || Date.now();
+    var all = state.tx.filter(function (t) { return !t.deleted; });
+    var setts = all.filter(function (t) { return t.kind === 'settlement' && !t.matched; });
+    if (!setts.length) return 0;
+    var groups = {};
+    all.forEach(function (t) {
+      if (t.source !== 'credit' || t.paidBy || (t.kind !== 'expense' && t.kind !== 'refund')) return;
+      var k = (t.account || '') + '|' + (t.billDate || 'm' + t.month);
+      var g = groups[k] = groups[k] || { sum: 0, txs: [], bill: t.billDate || null };
+      g.sum += t.amount; g.txs.push(t);
+    });
+    var marked = 0;
+    setts.forEach(function (s) {
+      var best = null;
+      Object.keys(groups).forEach(function (k) {
+        var g = groups[k]; if (g.used || Math.abs(g.sum - s.amount) > 100) return;
+        // חיוב בבנק לא יכול להיות לפני הקנייה, ותאריך החיוב (אם ידוע) קרוב לתאריך בבנק
+        if (g.bill && Math.abs(Date.parse(g.bill) - Date.parse(s.date)) > 10 * 864e5) return;
+        if (g.txs.some(function (t) { return t.date > s.date; })) return;
+        if (!best || Math.abs(g.sum - s.amount) < Math.abs(best.sum - s.amount)) best = g;
+      });
+      if (!best) return;
+      best.used = true; s.matched = true; s.updatedAt = now;
+      best.txs.forEach(function (t) { t.paidBy = s.id; t.paidOn = s.date; t.updatedAt = now; marked++; });
+    });
+    return marked;
+  }
   function topMonth(txs) { var c = {}; txs.forEach(function (t) { c[t.month] = (c[t.month] || 0) + 1; }); return Object.keys(c).sort(function (a, b) { return c[b] - c[a]; })[0]; }
   function hashStr(s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 
@@ -330,7 +361,7 @@
       out.push({
         key: key, date: p.date, month: month, desc: p.desc, amount: p.amt, kind: kind, who: opts.who || 'joint',
         catId: cls.ask ? null : cls.catId, suggest: cls.options.length ? cls.options : (cls.catId ? [cls.catId] : []),
-        askReason: cls.ask ? cls.reason : '', confidence: cls.confidence, installment: p.inst, source: opts.kind, account: opts.account || p.card || undefined, fx: p.fx || undefined
+        askReason: cls.ask ? cls.reason : '', confidence: cls.confidence, installment: p.inst, source: opts.kind, account: opts.account || p.card || undefined, fx: p.fx || undefined, billDate: p.bd || undefined
       });
     });
     return { txs: out, skipped: skipped, duplicates: dup, settlements: settlements, incomes: incomes, month: topMonth(out) || domMonth, balance: lastBalance, currencies: Object.keys(curs), needRates: Object.keys(need), fxCount: fxN };
@@ -543,7 +574,7 @@
 
   var api = {
     toAg: toAg, fmt: fmt, parseDate: parseDate, monthOf: monthOf, addMonths: addMonths, monthName: monthName, daysInMonth: daysInMonth, ymd: ymd,
-    norm: norm, merchantKey: merchantKey, classify: classify, detectColumns: detectColumns, rowsToTransactions: rowsToTransactions, pdfRows: pdfRows, curCode: curCode,
+    norm: norm, merchantKey: merchantKey, classify: classify, detectColumns: detectColumns, rowsToTransactions: rowsToTransactions, matchSettlements: matchSettlements, pdfRows: pdfRows, curCode: curCode,
     HEADER_ALIASES: HEADER_ALIASES, spentByCat: spentByCat, incomeTotal: incomeTotal, activeTx: activeTx, fixedStatus: fixedStatus,
     watchdog: watchdog, paymentsAgent: paymentsAgent, incomeAgent: incomeAgent, forecast: forecast, monthlyReport: monthlyReport,
     reportDue: reportDue, merge: merge, uid: uid, emptyState: emptyState, catMap: catMap, budgetTotal: budgetTotal, HEB_MONTHS: HEB_MONTHS, jobEstimate: jobEstimate
