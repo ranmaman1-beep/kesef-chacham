@@ -775,7 +775,7 @@ function importSheet(fileName, rows, det) {
   const FIELDS = [['date', 'תאריך', 1], ['desc', 'שם העסק / תיאור', 1], ['charge', 'סכום חיוב', 0], ['deal', 'סכום עסקה (גיבוי)', 0], ['debit', 'חובה (בנק)', 0], ['credit', 'זכות (בנק)', 0], ['extra', 'פירוט נוסף / תשלומים', 0], ['sector', 'ענף (מחברת האשראי)', 0]];
   let res, rec;
   function compute() {
-    res = E.rowsToTransactions(rows, { rates: st.rates, kind: st.kind, who: st.who, account: st.account, rules: S.rules, existingKeys: new Set(live(S.tx).map(t => t.key).filter(Boolean)), map: st.map, headerRow: st.headerRow });
+    res = E.rowsToTransactions(rows, { reportDay: S.settings.reportDay || 10, rates: st.rates, kind: st.kind, who: st.who, account: st.account, rules: S.rules, existingKeys: new Set(live(S.tx).map(t => t.key).filter(Boolean)), map: st.map, headerRow: st.headerRow });
     rec = A.reconcile(S.tx, res.txs);
   }
   function draw() {
@@ -840,6 +840,30 @@ function importSheet(fileName, rows, det) {
   draw();
 }
 
+// ---------- תיקון חודש: הכל נרשם בחודש הלא נכון ----------
+function moveMonthCard() {
+  const ms = [...new Set(live(S.tx).map(t => t.month).concat(live(S.incomes).map(i => i.month)).filter(Boolean))].sort().reverse();
+  if (!ms.length) return null;
+  const st = { from: ms.includes(ui.month) ? ui.month : ms[0], what: 'all' };
+  st.to = E.addMonths(st.from, -1);
+  const opts = (list, v) => list.map(m => h('option', { value: m, selected: m === v || null }, E.monthName(m)));
+  const near = m => [-3, -2, -1, 1, 2, 3].map(k => E.addMonths(m, k));
+  const toSel = h('select', { class: 'in', 'aria-label': 'לחודש', onchange: e => st.to = e.target.value }, opts(near(st.from), st.to));
+  return h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'תיקון חודש')),
+    h('p', { class: 'small muted', style: 'margin-top:0' }, 'נרשם בחודש הלא נכון? מעבירים בלחיצה את כל התנועות וההכנסות של חודש לחודש אחר. אפשר גם לבקש מהבוט בצ\'אט.'),
+    h('label', { class: 'f' }, 'מחודש'), h('select', { class: 'in', 'aria-label': 'מחודש', onchange: e => { st.from = e.target.value; st.to = E.addMonths(st.from, -1); toSel.replaceChildren(...opts(near(st.from), st.to)); } }, opts(ms, st.from)),
+    h('label', { class: 'f' }, 'לחודש'), toSel,
+    h('label', { class: 'f' }, 'מה להעביר'), h('select', { class: 'in', 'aria-label': 'מה להעביר', onchange: e => st.what = e.target.value }, [['all', 'הכל: תנועות והכנסות'], ['tx', 'רק תנועות'], ['incomes', 'רק הכנסות']].map(([v, l]) => h('option', { value: v }, l))),
+    h('button', { class: 'btn w', style: 'margin-top:12px', onclick: async () => {
+      const n = (st.what !== 'incomes' ? live(S.tx).filter(t => t.month === st.from).length : 0) + (st.what !== 'tx' ? live(S.incomes).filter(i => i.month === st.from).length : 0);
+      if (!n) return toast('אין מה להעביר ב' + E.monthName(st.from));
+      if (!await ask('להעביר ' + n + ' רשומות מ' + E.monthName(st.from) + ' ל' + E.monthName(st.to) + '?', 'העברה', 'ביטול')) return;
+      const r = A.applyAction(S, { type: 'moveMonth', from: st.from, to: st.to, what: st.what }, today());
+      if (!r.ok) return toast(r.text || 'לא הצלחתי');
+      ui.month = st.to; save(); render(); toast('הועברו ' + r.count + ' רשומות ל' + E.monthName(st.to));
+    } }, ic('calendar', 'sm'), ' העברה'));
+}
+
 // ---------- דוחות שהועלו: רשימה ומחיקה של דוח שלם ----------
 // תנועות ישנות בלי importId: מקבצים לפי זמן היצירה שבתוך ה-id (רצף של עד 3 דקות = אותו ייבוא)
 function importGroups() {
@@ -902,6 +926,7 @@ function vSettings() {
     h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'אנחנו')), h('label', { class: 'f' }, 'השם שלך'), a, h('label', { class: 'f' }, 'בת/בן הזוג'), b,
       h('label', { class: 'f' }, 'באיזה יום בחודש מגיע הדוח'), day, h('button', { class: 'btn p w', style: 'margin-top:14px', onclick: saveNames }, 'שמירה')),
     importsCard(),
+    moveMonthCard(),
     h('section', { class: 'card' }, h('div', { class: 'sec-h' }, h('h2', {}, 'בנק ואשראי')),
       h('button', { class: 'btn w', onclick: editBank }, ic('landmark'), S.bank ? 'יתרה: ' + E.fmt(S.bank.balance) + ' · עדכון' : 'הזנת יתרה בעו"ש'),
       h('label', { class: 'f' }, 'באיזה יום בחודש יורד חיוב האשראי'), h('input', { class: 'in', type: 'number', min: 1, max: 28, value: S.settings.cardDay || 10, 'aria-label': 'יום חיוב אשראי', onchange: e => { S.settings.cardDay = Math.min(28, Math.max(1, +e.target.value || 10)); save(); toast('נשמר'); } })),
@@ -1059,7 +1084,7 @@ function runActions(actions) {
   actions.forEach(a => {
     if (a.type === 'undo') { const u = undoStack.pop(); if (u) { u(); pendingTx = null; done.push('בוטל'); } else done.push('אין מה לבטל'); return; }
     const r = A.applyAction(S, a, today());
-    if (r.ok) { if (r.undo) undoStack.push(r.undo); done.push({ addTx: 'נרשמה הוצאה', addIncome: 'נרשמה הכנסה', setBalance: 'היתרה עודכנה', setBudget: 'התקציב עודכן', addGoal: 'נפתח יעד', deposit: 'הפקדה נרשמה', remember: 'נשמר בזיכרון', categorize: 'סווג', deleteTx: 'נמחק', forget: 'נמחק מהזיכרון' }[a.type] || 'בוצע'); pendingTx = a.type === 'addTx' && !a.catId ? r.txId : null; }
+    if (r.ok) { if (r.undo) undoStack.push(r.undo); done.push({ addTx: 'נרשמה הוצאה', addIncome: 'נרשמה הכנסה', setBalance: 'היתרה עודכנה', setBudget: 'התקציב עודכן', addGoal: 'נפתח יעד', deposit: 'הפקדה נרשמה', remember: 'נשמר בזיכרון', categorize: 'סווג', deleteTx: 'נמחק', forget: 'נמחק מהזיכרון', moveMonth: 'הועברו ' + r.count + ' רשומות ל' + E.monthName(a.to) }[a.type] || 'בוצע'); pendingTx = a.type === 'addTx' && !a.catId ? r.txId : null; }
   });
   return done.join(' · ');
 }
@@ -1078,6 +1103,7 @@ const AI_TOOLS = [{ functionDeclarations: [
   { name: 'delete_transaction', description: 'מחיקת תנועה', parameters: { type: 'object', properties: { tx_id: { type: 'string' } }, required: ['tx_id'] } },
   { name: 'add_goal', description: 'יעד: save=חיסכון, balance=יתרה בעו"ש, limit=תקרת הוצאה חודשית', parameters: { type: 'object', properties: { name: { type: 'string' }, target_ils: { type: 'number' }, type: { type: 'string', enum: ['save', 'balance', 'limit'] }, category_id: { type: 'string' }, deadline: { type: 'string', description: 'YYYY-MM' } }, required: ['name', 'target_ils'] } },
   { name: 'deposit_to_goal', description: 'הפקדה ליעד חיסכון', parameters: { type: 'object', properties: { goal_id: { type: 'string' }, amount_ils: { type: 'number' } }, required: ['goal_id', 'amount_ils'] } },
+  { name: 'move_month', description: 'תיקון חודש: מעביר את כל מה שנרשם בחודש אחד לחודש אחר (למשל משכורות והוצאות שנרשמו בדצמבר ושייכות לנובמבר). לפני הפעלה מוודאים עם המשתמש מאיזה חודש לאיזה ומה להעביר', parameters: { type: 'object', properties: { from_month: { type: 'string', description: 'YYYY-MM' }, to_month: { type: 'string', description: 'YYYY-MM' }, what: { type: 'string', enum: ['all', 'tx', 'incomes'], description: 'all = תנועות והכנסות' } }, required: ['from_month', 'to_month'] } },
   { name: 'remember', description: 'שמירת עובדה לזיכרון ארוך טווח', parameters: { type: 'object', properties: { fact: { type: 'string' } }, required: ['fact'] } },
   { name: 'forget', description: 'מחיקת עובדה מהזיכרון', parameters: { type: 'object', properties: { fact: { type: 'string' } }, required: ['fact'] } }
 ] }];
@@ -1088,7 +1114,7 @@ function toAction(c) {
     set_balance: { type: 'setBalance', balance: ag(a.balance_ils) }, set_budget: { type: 'setBudget', catId: a.category_id, amount: ag(a.amount_ils) },
     categorize: { type: 'categorize', txId: a.tx_id, catId: a.category_id }, delete_transaction: { type: 'deleteTx', txId: a.tx_id },
     add_goal: { type: 'addGoal', name: a.name, target: ag(a.target_ils), goalType: a.type, catId: a.category_id, deadline: a.deadline },
-    deposit_to_goal: { type: 'deposit', goalId: a.goal_id, amount: ag(a.amount_ils) }, remember: { type: 'remember', text: a.fact }, forget: { type: 'forget', text: a.fact } })[c.name];
+    deposit_to_goal: { type: 'deposit', goalId: a.goal_id, amount: ag(a.amount_ils) }, move_month: { type: 'moveMonth', from: a.from_month, to: a.to_month, what: a.what }, remember: { type: 'remember', text: a.fact }, forget: { type: 'forget', text: a.fact } })[c.name];
 }
 // האישיות של הבוט: יועץ פיננסי אישי לזוג ישראלי. משותף ל-Claude ול-Gemini.
 function advisorPrompt(ctx) {

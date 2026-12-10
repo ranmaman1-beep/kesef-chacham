@@ -335,6 +335,15 @@
       case 'deposit': { var gg = state.goals.find(function (x) { return x.id === a.goalId; }); if (!gg) return { ok: false }; gg.saved = (gg.saved || 0) + Math.round(a.amount); touch(gg); return { ok: true, undo: function () { gg.saved -= Math.round(a.amount); touch(gg); } }; }
       case 'remember': { state.memory = state.memory || []; var m = { id: E.uid(), text: String(a.text).slice(0, 200), t: now, updatedAt: now }; state.memory.push(m); return { ok: true, undo: function () { m.deleted = true; m.updatedAt = Date.now(); } }; }
       case 'forget': { var mm = live(state.memory || []).find(function (x) { return x.text.indexOf(a.text) !== -1; }); if (!mm) return { ok: false }; mm.deleted = true; mm.updatedAt = now; return { ok: true }; }
+      case 'moveMonth': { // תיקון: כל מה שנרשם בחודש אחד עובר לחודש אחר (תנועות, הכנסות או שניהם)
+        if (!/^\d{4}-\d{2}$/.test(a.from || '') || !/^\d{4}-\d{2}$/.test(a.to || '') || a.from === a.to) return { ok: false, text: 'חודש לא תקין' };
+        var what = a.what || 'all', moved = [];
+        if (what !== 'incomes') state.tx.forEach(function (t) { if (!t.deleted && t.month === a.from) moved.push(t); });
+        if (what !== 'tx') state.incomes.forEach(function (i) { if (!i.deleted && i.month === a.from) moved.push(i); });
+        if (!moved.length) return { ok: false, text: 'אין מה להעביר ב-' + E.monthName(a.from) };
+        moved.forEach(function (o) { o.month = a.to; touch(o); });
+        return { ok: true, count: moved.length, undo: function () { var t2 = Date.now(); moved.forEach(function (o) { o.month = a.from; o.updatedAt = t2; }); } };
+      }
       case 'deleteTx': { var d = state.tx.find(function (x) { return x.id === a.txId; }); if (!d) return { ok: false }; d.deleted = true; touch(d); return { ok: true, undo: function () { d.deleted = false; touch(d); } }; }
     }
     return { ok: false, text: 'פעולה לא מוכרת' };

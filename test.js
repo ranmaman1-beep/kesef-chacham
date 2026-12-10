@@ -86,19 +86,20 @@ assert.strictEqual(pd.map.date, 2, 'purchase date, not "חיוב לתאריך"')
 const pr = E.rowsToTransactions(poalim, { kind: 'credit', map: pd.map, headerRow: pd.headerRow, rules: [] });
 assert.deepStrictEqual(pr.txs.map(t => [t.date, t.amount, t.account]), [['2026-12-07', 7592, 'כרטיס 8104'], ['2026-12-04', 2408, 'כרטיס 8104']]);
 assert.deepStrictEqual(pr.needRates, ['USD'], 'dollar table waits for a rate');
-assert.ok(pr.txs.every(t => t.month === '2026-12'), 'month = billing month, not purchase month');
+assert.ok(pr.txs.every(t => t.month === '2026-11'), 'billed 9/12 = November budget month');
 const pr2 = E.rowsToTransactions(poalim, { kind: 'credit', map: pd.map, headerRow: pd.headerRow, rules: [], rates: { USD: 3.5 } });
 assert.deepStrictEqual(pr2.txs.map(t => t.amount), [7592, 2408, 3500], 'USD 10 at 3.5 = 35 ILS');
 assert.deepStrictEqual(pr2.txs[2].fx, { cur: 'USD', orig: 1000, rate: 3.5 });
 // מקס: עמודת "מטבע חיוב" לכל שורה
 const mx = [['תאריך עסקה', 'שם בית העסק', 'סכום חיוב', 'מטבע חיוב', 'תאריך חיוב'], ['05/11/2026', 'NETFLIX', '12.5', '$', '10/12/2026'], ['06/11/2026', 'שופרסל', '100', '₪', '10/12/2026']];
 const md = E.detectColumns(mx);
-assert.deepStrictEqual(E.rowsToTransactions(mx, { kind: 'credit', map: md.map, headerRow: md.headerRow, rules: [], rates: { USD: 3.3 } }).txs.map(t => [t.month, t.amount]), [['2026-12', 4125], ['2026-12', 10000]]);
+assert.deepStrictEqual(E.rowsToTransactions(mx, { kind: 'credit', map: md.map, headerRow: md.headerRow, rules: [], rates: { USD: 3.3 } }).txs.map(t => [t.month, t.amount]), [['2026-11', 4125], ['2026-11', 10000]]);
 // PDF של עו"ש: פריטים לפי מיקום -> טבלה
 const pdf = E.pdfRows([[{ x: 520, y: 600, w: 30, str: 'תאריך' }, { x: 460, y: 600, w: 30, str: 'פעולה' }, { x: 240, y: 600, w: 25, str: 'חובה' }, { x: 180, y: 600, w: 25, str: 'זכות' }, { x: 95, y: 600, w: 40, str: 'יתרה בש"ח' },
   { x: 528, y: 580, w: 45, str: '09/12/2026' }, { x: 460, y: 580, w: 30, str: 'משכורת' }, { x: 170, y: 580, w: 40, str: '5,900.00' }, { x: 100, y: 580, w: 50, str: '₪1,361.71' }, { x: 12, y: 575, w: 8, str: '##' },
   { x: 529, y: 560, w: 45, str: '07/12/2026' }, { x: 428, y: 560, w: 60, str: 'פלאפון תקשורת' }, { x: 247, y: 560, w: 25, str: '42.89' }, { x: 97, y: 560, w: 55, str: '₪-4,538.29' }]]);
-const pdd = E.detectColumns(pdf), pres = E.rowsToTransactions(pdf, { kind: 'bank', map: pdd.map, headerRow: pdd.headerRow, rules: [] });
+const pdd = E.detectColumns(pdf), pres = E.rowsToTransactions(pdf, { kind: 'bank', reportDay: 10, map: pdd.map, headerRow: pdd.headerRow, rules: [] });
+assert.deepStrictEqual(pres.txs.map(t => t.month), ['2026-11', '2026-12'], 'salary on 9/12 is November, a phone bill on 7/12 stays December');
 assert.deepStrictEqual(pres.txs.map(t => [t.kind, t.amount]), [['income', -590000], ['expense', 4289]]);
 assert.deepStrictEqual(pres.balance, { balance: 136171, asOf: '2026-12-09' });
 
@@ -178,4 +179,7 @@ assert.strictEqual(cf3.months[0].end, 900000, 'only the job paid later this mont
 assert.strictEqual(cf3.months[1].income, 1300000); assert.strictEqual(cf3.months[1].incomeSource, 'jobs');
 s3.incomes.push({ id: 'i9', who: 'b', month: '2027-01', amount: 500000 });
 assert.strictEqual(A.cashForecast(s3, T).months[1].income, 1400000, 'entered income replaces that person job estimate');
+{ const s = E.emptyState(); s.tx.push({ id: 't', month: '2026-12' }); s.incomes.push({ id: 'i', month: '2026-12' });
+  const r = A.applyAction(s, { type: 'moveMonth', from: '2026-12', to: '2026-11' }, '2026-12-10');
+  assert.ok(r.ok && r.count === 2 && s.tx[0].month === '2026-11' && s.incomes[0].month === '2026-11'); r.undo(); assert.strictEqual(s.tx[0].month, '2026-12'); }
 console.log('agents OK');
