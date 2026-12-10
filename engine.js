@@ -323,9 +323,10 @@
       cls = (kind === 'expense' || kind === 'refund') ? classify(p.desc, opts.rules, p.sector) : { catId: null, ask: false, options: [], reason: '' };
       // תשלומים: החיוב שייך לחודש הדוח, לא לתאריך הרכישה המקורי
       /* חודש התקציב: חיוב הכרטיס ב-10/12 הוא ההוצאות של נובמבר (גם קנייה בחו"ל שירדה מאוחר), ולכן חודש החיוב פחות אחד.
-         בלי תאריך חיוב: תשלומים לחודש הדוח, השאר לפי תאריך הקנייה. הכנסה בבנק לפני יום הדוח (משכורת ב-9/12) שייכת לחודש הקודם */
+         בלי תאריך חיוב: תשלומים לחודש הדוח, השאר לפי תאריך הקנייה.
+         עו"ש: חודש תקציבי מיום הדוח עד יום הדוח (10/11 עד 9/12 = נובמבר), כך שמשכורת ב-9/12 שייכת לנובמבר */
       var month = p.bd ? addMonths(monthOf(p.bd), -1) : (p.inst && p.inst.n > 1 && domMonth) ? domMonth : monthOf(p.date);
-      if (kind === 'income' && opts.reportDay && +p.date.slice(8, 10) < opts.reportDay) month = addMonths(monthOf(p.date), -1);
+      if (opts.kind === 'bank' && opts.reportDay && +p.date.slice(8, 10) < opts.reportDay) month = addMonths(monthOf(p.date), -1);
       out.push({
         key: key, date: p.date, month: month, desc: p.desc, amount: p.amt, kind: kind, who: opts.who || 'joint',
         catId: cls.ask ? null : cls.catId, suggest: cls.options.length ? cls.options : (cls.catId ? [cls.catId] : []),

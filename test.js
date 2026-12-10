@@ -99,7 +99,7 @@ const pdf = E.pdfRows([[{ x: 520, y: 600, w: 30, str: 'תאריך' }, { x: 460, 
   { x: 528, y: 580, w: 45, str: '09/12/2026' }, { x: 460, y: 580, w: 30, str: 'משכורת' }, { x: 170, y: 580, w: 40, str: '5,900.00' }, { x: 100, y: 580, w: 50, str: '₪1,361.71' }, { x: 12, y: 575, w: 8, str: '##' },
   { x: 529, y: 560, w: 45, str: '07/12/2026' }, { x: 428, y: 560, w: 60, str: 'פלאפון תקשורת' }, { x: 247, y: 560, w: 25, str: '42.89' }, { x: 97, y: 560, w: 55, str: '₪-4,538.29' }]]);
 const pdd = E.detectColumns(pdf), pres = E.rowsToTransactions(pdf, { kind: 'bank', reportDay: 10, map: pdd.map, headerRow: pdd.headerRow, rules: [] });
-assert.deepStrictEqual(pres.txs.map(t => t.month), ['2026-11', '2026-12'], 'salary on 9/12 is November, a phone bill on 7/12 stays December');
+assert.deepStrictEqual(pres.txs.map(t => t.month), ['2026-11', '2026-11'], 'bank month runs 10th to 9th: 9/12 and 7/12 are November');
 assert.deepStrictEqual(pres.txs.map(t => [t.kind, t.amount]), [['income', -590000], ['expense', 4289]]);
 assert.deepStrictEqual(pres.balance, { balance: 136171, asOf: '2026-12-09' });
 

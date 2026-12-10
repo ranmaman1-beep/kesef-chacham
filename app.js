@@ -650,9 +650,12 @@ function questionCard(t) {
   const head = h('div', { class: 'row between' }, h('div', { class: 'grow' }, h('div', { style: 'font-weight:700' }, t.desc), h('div', { class: 'small muted' }, t.date.slice(8) + '/' + t.date.slice(5, 7) + ' · ' + name(t.who) + (t.installment ? ' · תשלום ' + t.installment.n + '/' + t.installment.of : ''))), h('div', { class: 'amt' }, money(Math.abs(t.amount), t.kind === 'income' ? 'pos' : '')));
   c.append(head);
   if (t.kind === 'income') {
+    // הכנסות שכבר רשומות באותו חודש (למשל משכורת שהוזנה ידנית): מראים אותן, כדי לא לספור פעמיים
+    const had = live(S.incomes).filter(i => i.month === t.month && !i.fromTx);
     c.append(h('p', { class: 'small muted' }, 'הפקדה מדוח הבנק. להוסיף אותה להכנסות של ' + E.monthName(t.month) + '?'),
+      had.length ? h('p', { class: 'small warn' }, 'שימו לב: ב' + E.monthName(t.month) + ' כבר רשומות ' + had.map(i => name(i.who) + ' ' + E.fmt(i.amount)).join(', ') + '. אם זו אותה משכורת, לחצו "כבר רשום".') : null,
       h('div', { class: 'opts' }, ['a', 'b', 'joint'].map(w => h('button', { class: 'chip', onclick: () => { S.incomes.push(touch({ id: E.uid(), month: t.month, amount: Math.abs(t.amount), who: w, source: t.desc, fromTx: t.id })); t.pendingIncome = false; touch(t); save(); render(); toast('נוסף להכנסות של ' + name(w)); } }, 'כן, של ' + name(w))),
-        h('button', { class: 'chip', onclick: () => { t.pendingIncome = false; touch(t); save(); render(); } }, 'לא, זו העברה')));
+        h('button', { class: 'chip', onclick: () => { t.pendingIncome = false; touch(t); save(); render(); } }, had.length ? 'כבר רשום / העברה' : 'לא, זו העברה')));
     return c;
   }
   const ambiguous = /יכול להיות/.test(t.askReason || '');
