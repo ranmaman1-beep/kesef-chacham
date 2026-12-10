@@ -20,8 +20,10 @@
     var pay = E.paymentsAgent(state, month, today);
     var unpaidFixed = pay.unpaidTotal;
     var debts = sum(live(state.debts), function (d) { return (d.dueDay || 10) > day ? (d.monthly || 0) : 0; });
-    // חיוב האשראי של החודש הקודם יורד מהעו"ש ביום החיוב
-    var prevCard = day < cardDay ? sum(live(state.tx).filter(function (t) { return t.month === addMonths(month, -1) && t.source === 'credit' && (t.kind === 'expense' || t.kind === 'refund'); }), function (t) { return t.amount; }) : 0;
+    /* חיוב האשראי של החודש הקודם יורד מהעו"ש ביום החיוב. מורידים אותו כל עוד היתרה הידועה היא מלפני יום החיוב
+       (יתרה מדוח בנק של ה-9 עוד לא כוללת את החיוב של ה-10, גם אם היום כבר ה-10) */
+    var chargeDate = month + '-' + (cardDay < 10 ? '0' : '') + cardDay;
+    var prevCard = (bank.asOf ? bank.asOf < chargeDate : day < cardDay) ? sum(live(state.tx).filter(function (t) { return t.month === addMonths(month, -1) && t.source === 'credit' && (t.kind === 'expense' || t.kind === 'refund'); }), function (t) { return t.amount; }) : 0;
     // משכורת ממקום עבודה שעוד לא הוזנה החודש ויום התשלום שלה עוד לפנינו
     var jobs = live(state.jobs || []), amt = function (i) { return i.amount; };
     var jobNow = 0;

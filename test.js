@@ -182,4 +182,7 @@ assert.strictEqual(A.cashForecast(s3, T).months[1].income, 1400000, 'entered inc
 { const s = E.emptyState(); s.tx.push({ id: 't', month: '2026-12' }); s.incomes.push({ id: 'i', month: '2026-12' });
   const r = A.applyAction(s, { type: 'moveMonth', from: '2026-12', to: '2026-11' }, '2026-12-10');
   assert.ok(r.ok && r.count === 2 && s.tx[0].month === '2026-11' && s.incomes[0].month === '2026-11'); r.undo(); assert.strictEqual(s.tx[0].month, '2026-12'); }
+{ const s = E.emptyState(); s.bank = { balance: 140478, asOf: '2026-12-09' }; s.tx.push({ id: 'c', month: '2026-11', source: 'credit', kind: 'expense', amount: 1153522 });
+  assert.strictEqual(A.cashForecast(s, '2026-12-10').months[0].end, 140478 - 1153522, 'balance from 9/12 does not include the card charge of 10/12');
+  s.bank.asOf = '2026-12-10'; assert.strictEqual(A.cashForecast(s, '2026-12-10').months[0].end, 140478, 'balance from the 10th already includes it'); }
 console.log('agents OK');
