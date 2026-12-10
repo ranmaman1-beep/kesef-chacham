@@ -24,7 +24,7 @@ export default async function handler(req, res) {
     const known = await sql`select 1 from docs where household = ${hid(b.h)} limit 1`;
     if (!known.length) return res.status(403).json({ error: 'unknown family' });
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(b.body)
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(b.body), signal: AbortSignal.timeout(25000)
     });
     const text = await r.text();
     if (!r.ok) console.error('gemini', r.status, text.slice(0, 300));

@@ -31,6 +31,10 @@
   var HEB_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
   function monthName(month) { return HEB_MONTHS[+month.slice(5, 7) - 1] + ' ' + month.slice(0, 4); }
 
+  function validYmd(y, mm, dd) { // דוחה תאריכים שלא קיימים (31/02, חודש 13)
+    if (mm < 1 || mm > 12 || dd < 1 || dd > daysInMonth(y + '-' + pad(mm))) return null;
+    return y + '-' + pad(mm) + '-' + pad(dd);
+  }
   function parseDate(v) {
     if (v == null || v === '') return null;
     if (v instanceof Date && !isNaN(v)) return ymd(v);
@@ -40,12 +44,11 @@
       return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
     }
     var s = String(v).trim(), m;
-    if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return m[1] + '-' + pad(+m[2]) + '-' + pad(+m[3]);
+    if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return validYmd(+m[1], +m[2], +m[3]);
     if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/))) {
       var y = +m[3]; if (y < 100) y += 2000;
       var dd = +m[1], mm = +m[2];
-      if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
-      return y + '-' + pad(mm) + '-' + pad(dd);
+      return validYmd(y, mm, dd);
     }
     return null;
   }
@@ -573,7 +576,7 @@
       });
     });
     out.rules = Object.assign({}, remote.rules || {}, local.rules || {});
-    Object.keys(remote.rules || {}).forEach(function (k) { if (!local.rules[k] || (remote.rules[k].t || 0) > (local.rules[k].t || 0)) out.rules[k] = remote.rules[k]; });
+    Object.keys(remote.rules || {}).forEach(function (k) { if (!(local.rules || {})[k] || (remote.rules[k].t || 0) > (local.rules[k].t || 0)) out.rules[k] = remote.rules[k]; });
     out.fixedPaid = out.fixedPaid || {};
     Object.keys(remote.fixedPaid || {}).forEach(function (m) { out.fixedPaid[m] = Object.assign({}, remote.fixedPaid[m], out.fixedPaid[m]); });
     out.reportsSeen = Object.assign({}, remote.reportsSeen, out.reportsSeen);
