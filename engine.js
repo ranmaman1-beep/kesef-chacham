@@ -179,7 +179,7 @@
     extra: ['פירוט נוסף', 'הערות', 'סוג עסקה', 'פרטים נוספים', 'אופן תשלום', 'תשלומים'],
     sector: ['ענף', 'קטגוריה', 'category', 'תחום'],
     // תאריך החיוב זהה לכל השורות: משמש רק אם אין תאריך עסקה
-    billDate: ['תאריך חיוב', 'מועד חיוב', 'חיוב לתאריך', 'billing date'],
+    billDate: ['תאריך חיוב', 'מועד חיוב', 'חיוב לתאריך', 'חיוב בחשבון הבנק', 'billing date'],
     discount: ['סכום הנחה'],
     chargeCur: ['מטבע חיוב', 'מטבע החיוב'],
     card: ['שם כרטיס', 'מספר כרטיס', '4 ספרות אחרונות'],
@@ -289,12 +289,24 @@
     });
     return marked;
   }
+  /* חודש התקציב של חיוב כרטיס: היום שלפני החיוב, לפי מחזור של יום הדוח (10 עד 9).
+     חיוב ב-10/12 -> 9/12 -> נובמבר. חיוב מיידי ב-12/11 -> 11/11 -> נובמבר. חיוב ב-2/12 -> 1/12 -> נובמבר */
+  function billMonth(bd, reportDay) {
+    if (!reportDay) return addMonths(monthOf(bd), -1);
+    var d = new Date(Date.parse(bd) - 864e5), s = d.toISOString().slice(0, 10);
+    return +s.slice(8, 10) < reportDay ? addMonths(monthOf(s), -1) : monthOf(s);
+  }
   function topMonth(txs) { var c = {}; txs.forEach(function (t) { c[t.month] = (c[t.month] || 0) + 1; }); return Object.keys(c).sort(function (a, b) { return c[b] - c[a]; })[0]; }
   function hashStr(s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 
   /* הופך שורות לתנועות. opts: {kind:'credit'|'bank', who, rules, existingKeys:Set, map, headerRow}
      מחזיר {txs, skipped, duplicates, settlements, incomes} */
   function rowsToTransactions(rows, opts) {
+    // ישראכרט: "לחיוב ב-10.12" בראש הדוח = תאריך החיוב של הטבלה הראשית (שאין בה עמודת תאריך חיוב)
+    var stmtBill = null;
+    for (var sr = 0; sr < opts.headerRow && !stmtBill; sr++) (rows[sr] || []).forEach(function (cell) {
+      var bm = String(cell).match(/לחיוב\s*ב-?\s*(\d{1,2})[.\/](\d{1,2})/); if (bm && !stmtBill) stmtBill = { d: +bm[1], m: +bm[2] };
+    });
     var map = opts.map, secCur = (rowMap(rows[opts.headerRow]) || {}).foreign || null, rates = opts.rates || {}, need = {}, curs = {}, fxN = 0, out = [], skipped = 0, dup = 0, seen = {}, existing = opts.existingKeys || new Set();
     var monthsCount = {};
     var parsed = [];
@@ -330,6 +342,10 @@
       var sector = map.sector != null ? row[map.sector] : null;
       var card = map.card != null && /^\d{4}$/.test(String(row[map.card]).trim()) ? 'כרטיס ' + String(row[map.card]).trim() : null;
       var bd = map.billDate != null && map.billDate !== map.date ? parseDate(row[map.billDate]) : null;
+      if (!bd && stmtBill && map.billDate == null) { // השנה: הראשונה שבה תאריך החיוב לא לפני הקנייה
+        var by = +date.slice(0, 4), bs = function (y) { return y + '-' + pad(stmtBill.m) + '-' + pad(stmtBill.d); };
+        bd = bs(by) < date ? bs(by + 1) : bs(by);
+      }
       parsed.push({ fx: fx, bd: bd, card: card, date: date, desc: desc, amt: amt, inst: inst, sector: sector, bal: map.balance != null ? toAg(row[map.balance]) : null });
       if (!inst || inst.n === 1) monthsCount[monthOf(date)] = (monthsCount[monthOf(date)] || 0) + 1;
     }
@@ -356,7 +372,7 @@
       /* חודש התקציב: חיוב הכרטיס ב-10/12 הוא ההוצאות של נובמבר (גם קנייה בחו"ל שירדה מאוחר), ולכן חודש החיוב פחות אחד.
          בלי תאריך חיוב: תשלומים לחודש הדוח, השאר לפי תאריך הקנייה.
          עו"ש: חודש תקציבי מיום הדוח עד יום הדוח (10/11 עד 9/12 = נובמבר), כך שמשכורת ב-9/12 שייכת לנובמבר */
-      var month = p.bd ? addMonths(monthOf(p.bd), -1) : (p.inst && p.inst.n > 1 && domMonth) ? domMonth : monthOf(p.date);
+      var month = p.bd ? billMonth(p.bd, opts.reportDay) : (p.inst && p.inst.n > 1 && domMonth) ? domMonth : monthOf(p.date);
       if (opts.kind === 'bank' && opts.reportDay && +p.date.slice(8, 10) < opts.reportDay) month = addMonths(monthOf(p.date), -1);
       out.push({
         key: key, date: p.date, month: month, desc: p.desc, amount: p.amt, kind: kind, who: opts.who || 'joint',
