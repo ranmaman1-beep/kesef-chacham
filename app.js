@@ -3,6 +3,8 @@
 const E = window.Engine, A = window.Agents;
 const KEY = 'kesef_v1';
 const XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+const PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs';
+const FX_URL = 'https://api.frankfurter.dev/v1/latest?base=ILS&symbols='; // שערי הבנק המרכזי האירופי, חינם
 
 // ---------- אייקונים (סגנון Lucide, קו 2) ----------
 const I = {
@@ -736,6 +738,15 @@ async function readSheets(file) {
     let text; try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { text = new TextDecoder('windows-1255').decode(buf); }
     return [{ name: file.name, rows: parseCSV(text.replace(/^﻿/, '')) }];
   }
+  if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+    toast('קורא את ה-PDF...');
+    const pdfjs = await import(PDFJS_URL).catch(() => { throw new Error('נדרש חיבור לאינטרנט כדי לקרוא PDF'); });
+    pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_URL.replace('pdf.min.mjs', 'pdf.worker.min.mjs');
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise, pages = [];
+    for (let p = 1; p <= doc.numPages; p++) pages.push((await (await doc.getPage(p)).getTextContent()).items.map(it => ({ x: it.transform[4], y: it.transform[5], w: it.width, str: it.str })));
+    if (!pages.some(p => p.length)) throw new Error('ה-PDF הוא תמונה סרוקה בלי טקסט. הורידו מהבנק קובץ אקסל או PDF רגיל');
+    return [{ name: file.name, rows: E.pdfRows(pages) }];
+  }
   toast('קורא את הקובץ...');
   await loadScript(XLSX_URL);
   const wb = XLSX.read(buf, { type: 'array' }); // מספרי תאריך של אקסל, לא Date: ה-Date של הספרייה יוצא יום אחד מוקדם בשעון ישראל
@@ -758,17 +769,24 @@ function parseCSV(text) {
 }
 function importSheet(fileName, rows, det) {
   const kind0 = det.map.debit != null || det.map.credit != null || det.map.balance != null ? 'bank' : 'credit';
-  const st = { kind: kind0, who: 'joint', headerRow: det.headerRow, map: { ...det.map }, account: guessAccount(rows, det.headerRow, kind0, det.map) };
+  const st = { kind: kind0, who: 'joint', headerRow: det.headerRow, map: { ...det.map }, account: guessAccount(rows, det.headerRow, kind0, det.map), rates: {}, fxTried: false };
   const known = [...new Set(live(S.tx).map(t => t.account).filter(Boolean))];
   const panelBody = h('div', {});
   const FIELDS = [['date', 'תאריך', 1], ['desc', 'שם העסק / תיאור', 1], ['charge', 'סכום חיוב', 0], ['deal', 'סכום עסקה (גיבוי)', 0], ['debit', 'חובה (בנק)', 0], ['credit', 'זכות (בנק)', 0], ['extra', 'פירוט נוסף / תשלומים', 0], ['sector', 'ענף (מחברת האשראי)', 0]];
   let res, rec;
   function compute() {
-    res = E.rowsToTransactions(rows, { kind: st.kind, who: st.who, account: st.account, rules: S.rules, existingKeys: new Set(live(S.tx).map(t => t.key).filter(Boolean)), map: st.map, headerRow: st.headerRow });
+    res = E.rowsToTransactions(rows, { rates: st.rates, kind: st.kind, who: st.who, account: st.account, rules: S.rules, existingKeys: new Set(live(S.tx).map(t => t.key).filter(Boolean)), map: st.map, headerRow: st.headerRow });
     rec = A.reconcile(S.tx, res.txs);
   }
   function draw() {
     compute();
+    if (res.needRates.length && !st.fxTried) { // עסקאות במטבע זר: מביאים שער עדכני פעם אחת, ואפשר לתקן ידנית
+      st.fxTried = true;
+      fetch(FX_URL + res.needRates.join(','), { signal: AbortSignal.timeout(8000) }).then(r => r.json()).then(j => {
+        Object.entries(j.rates || {}).forEach(([c, v]) => { if (v > 0 && !st.rates[c]) st.rates[c] = Math.round(10000 / v) / 10000; });
+        st.fxDate = j.date; draw();
+      }).catch(() => draw());
+    }
     const header = rows[st.headerRow] || [];
     const kindSeg = h('div', { class: 'seg' }, [['credit', 'דוח אשראי'], ['bank', 'דוח בנק (עו"ש)']].map(([k, l]) => h('button', { 'aria-pressed': String(st.kind === k), onclick: () => { if (st.kind !== k && (!st.account || st.account === 'עו"ש')) st.account = k === 'bank' ? 'עו"ש' : ''; st.kind = k; draw(); } }, l)));
     const acc = h('input', { class: 'in', value: st.account, placeholder: st.kind === 'bank' ? 'עו"ש' : 'למשל: מקס של רן', 'aria-label': 'שם הכרטיס או החשבון', oninput: e => { st.account = e.target.value.trim(); } });
@@ -783,6 +801,12 @@ function importSheet(fileName, rows, det) {
     const stats = h('div', { class: 'report-k', style: 'margin-top:14px' },
       h('div', { class: 'kpi' }, h('span', {}, 'תנועות חדשות'), h('b', {}, res.txs.length)), h('div', { class: 'kpi' }, h('span', {}, 'סה"כ הוצאות'), h('b', {}, money(total))),
       h('div', { class: 'kpi' }, h('span', {}, 'הסוכן ישאל על'), h('b', { class: pend ? 'warn' : '' }, pend)), h('div', { class: 'kpi' }, h('span', {}, 'כבר קיימות (דילוג)'), h('b', {}, res.duplicates)));
+    const fxBox = res.currencies.length ? h('div', { class: 'note', style: 'margin-top:12px' },
+      h('p', { class: 'small', style: 'margin:0 0 6px' }, ic('repeat', 'sm'), ' עסקאות במטבע זר מומרות לשקלים לפי השער כאן' + (st.fxDate ? ' (שער יציג אירופי מ-' + st.fxDate.slice(8) + '/' + st.fxDate.slice(5, 7) + ')' : '') + '. הכרטיס מחייב לפי השער ביום החיוב, אז זו הערכה. אפשר לתקן:'),
+      res.currencies.map(c => h('div', { class: 'row', style: 'gap:8px;align-items:center;margin-top:4px' }, h('span', { style: 'min-width:90px' }, '1 ' + c + ' ='),
+        h('input', { class: 'in', type: 'number', step: '0.0001', min: 0, inputmode: 'decimal', style: 'max-width:120px', value: st.rates[c] || '', placeholder: st.fxTried && !st.rates[c] ? 'הזינו שער' : 'טוען...', 'aria-label': 'שער ' + c + ' בשקלים',
+          onchange: e => { const v = +e.target.value; if (v > 0) st.rates[c] = v; else delete st.rates[c]; draw(); } }), h('span', {}, '₪'))),
+      res.needRates.length ? h('p', { class: 'small warn', style: 'margin:6px 0 0' }, 'בלי שער, העסקאות ב-' + res.needRates.join(', ') + ' לא ייובאו.') : null) : null;
     const info = [res.settlements ? h('p', { class: 'small muted' }, ic('repeat', 'sm'), ' ' + res.settlements + ' חיובי כרטיס אשראי לא ייספרו, כדי שלא תספרו פעמיים את מה שכבר בדוח האשראי.') : null,
       res.incomes ? h('p', { class: 'small muted' }, ic('wallet', 'sm'), ' ' + (res.incomes === 1 ? 'הכנסה אחת' : res.incomes + ' הכנסות') + ' מהבנק. אשאל אם להוסיף אותן להכנסות.') : null,
       rec.matches.length ? h('p', { class: 'small muted' }, ic('check', 'sm'), ' ' + rec.matches.length + ' כבר הוזנו ידנית, בקבלה או בצ\'אט. אחבר אותן לשורה מהדוח בלי לספור פעמיים.') : null,
@@ -794,8 +818,8 @@ function importSheet(fileName, rows, det) {
       h('p', { class: 'small muted', style: 'margin-top:0' }, fileName + (res.month ? ' · ' + E.monthName(res.month) : '')),
       h('label', { class: 'f' }, 'סוג הדוח'), kindSeg, h('label', { class: 'f' }, 'של מי הכרטיס / החשבון'), whoSeg(st.who, w => { st.who = w; compute(); }),
       h('label', { class: 'f' }, st.kind === 'bank' ? 'שם החשבון' : 'איזה כרטיס'), acc, accChips, mapping,
-      res.txs.length ? [stats, info, h('div', { class: 'sec-h', style: 'margin-top:14px' }, h('h2', {}, 'תצוגה מקדימה')), prev] :
-        h('div', { class: 'card empty', style: 'margin-top:14px' }, ic('alert'), h('div', {}, res.duplicates ? 'כל התנועות בקובץ כבר קיימות.' : 'לא מצאתי תנועות. בדקו את התאמת העמודות למעלה.')),
+      res.txs.length ? [stats, fxBox, info, h('div', { class: 'sec-h', style: 'margin-top:14px' }, h('h2', {}, 'תצוגה מקדימה')), prev] :
+        [fxBox, h('div', { class: 'card empty', style: 'margin-top:14px' }, ic('alert'), h('div', {}, res.duplicates ? 'כל התנועות בקובץ כבר קיימות.' : 'לא מצאתי תנועות. בדקו את התאמת העמודות למעלה.'))],
       h('button', { class: 'btn p w', style: 'margin-top:16px', disabled: !(res.txs.length || (st.kind === 'bank' && res.balance)) || null, onclick: commit }, ic('check'), res.txs.length ? 'ייבוא ' + res.txs.length + ' תנועות' : 'עדכון היתרה בלבד'),
       stmtRun && stmtRun.total > 1 ? h('button', { class: 'btn w', style: 'margin-top:8px', onclick: () => nextStatement() }, stmtQueue.length ? 'דילוג לדוח הבא' : 'דילוג וסיום') : null));
   }

@@ -171,7 +171,7 @@
   // ---------- ייבוא דוחות ----------
   var HEADER_ALIASES = {
     date: ['תאריך עסקה', 'תאריך רכישה', 'תאריך ערך', 'תאריך', 'date', 'transaction date'],
-    desc: ['שם בית העסק', 'שם בית עסק', 'בית עסק', 'בית העסק', 'תיאור הפעולה', 'תיאור', 'תאור', 'פרטים', 'הפעולה', 'סוג פעולה', 'description', 'merchant', 'אסמכתא ותיאור'],
+    desc: ['פעולה', 'שם בית העסק', 'שם בית עסק', 'בית עסק', 'בית העסק', 'תיאור הפעולה', 'תיאור', 'תאור', 'פרטים', 'הפעולה', 'סוג פעולה', 'description', 'merchant', 'אסמכתא ותיאור'],
     charge: ['סכום חיוב', 'סכום החיוב', 'סכום לחיוב', 'חיוב בש"ח', 'סכום בש"ח', 'סכום', 'amount', 'charged amount'],
     deal: ['סכום עסקה', 'סכום העסקה', 'סכום מקורי', 'סכום קנייה', 'סכום רכישה'],
     debit: ['חובה', 'בחובה', 'debit'],
@@ -181,6 +181,7 @@
     // תאריך החיוב זהה לכל השורות: משמש רק אם אין תאריך עסקה
     billDate: ['תאריך חיוב', 'מועד חיוב', 'חיוב לתאריך', 'billing date'],
     discount: ['סכום הנחה'],
+    chargeCur: ['מטבע חיוב', 'מטבע החיוב'],
     card: ['שם כרטיס', 'מספר כרטיס', '4 ספרות אחרונות'],
     balance: ['יתרה', 'יתרה בש"ח', 'יתרה משוערכת', 'יתרת עו"ש', 'balance']
   };
@@ -193,20 +194,29 @@
     });
     return best;
   }
+  // קוד מטבע מתוך תא: '$' / 'USD' / 'דולר' -> 'USD'. שקל או ריק -> null
+  function curCode(v) {
+    var t = String(v == null ? '' : v).toLowerCase();
+    if (!t.trim() || /₪|ש"ח|ש״ח|שקל|ils|nis/.test(t)) return null;
+    if (/\$|usd|דולר/.test(t)) return 'USD';
+    if (/€|eur|יורו|אירו/.test(t)) return 'EUR';
+    if (/£|gbp|ליש"ט|לירה|פאונד/.test(t)) return 'GBP';
+    var m = t.trim().match(/^[a-z]{3}$/); return m ? m[0].toUpperCase() : null;
+  }
   function rowMap(row) {
-    var map = {}, score = 0, foreign = false;
+    var map = {}, score = 0, foreign = null;
     (row || []).forEach(function (cell, ci) {
       if (typeof cell !== 'string') return;
       var f = headerField(cell);
       if (f && map[f] == null) { map[f] = ci; score++; }
-      if (/(חיוב|סכום).*(דולר|יורו|usd|eur|\$|€)/i.test(cell)) foreign = true;
+      if (f === 'charge' && map.charge === ci) foreign = curCode(cell.replace(/^.*?(?:חיוב|סכום)/, '')); // "סכום חיוב בדולר" = טבלה בדולר
     });
     if (map.date == null && map.billDate != null) map.date = map.billDate;
     var ok = map.date != null && map.desc != null && (map.charge != null || map.debit != null || map.deal != null);
     return ok ? { map: map, score: score + 2, foreign: foreign } : null;
   }
   /* מוצא את שורת הכותרת ומחזיר מיפוי עמודות. rows = מערך של מערכים.
-     בדוח עם כמה טבלאות (פועלים: בארץ / חו"ל / דולר / יורו) בוחרים את הכותרת שמתחתיה הכי הרבה תנועות */
+     בדוח עם כמה טבלאות (פועלים: בארץ / חו"ל / דולר / יורו) כולן נקראות, כל אחת בעמודות שלה */
   function detectColumns(rows) {
     var cands = [];
     for (var r = 0; r < Math.min(rows.length, 200); r++) { var m = rowMap(rows[r]); if (m) { m.row = r; cands.push(m); } }
@@ -215,25 +225,53 @@
       var end = i + 1 < cands.length ? cands[i + 1].row : rows.length; c.n = 0;
       for (var r = c.row + 1; r < end; r++) { var row = rows[r] || []; if (parseDate(row[c.map.date]) && String(row[c.map.desc] || '').trim()) c.n++; }
     });
-    var best = cands.filter(function (c) { return !c.foreign; }).concat(cands.filter(function (c) { return c.foreign; }))
-      .reduce(function (b, c) { return (c.n > b.n || (c.n === b.n && c.score > b.score)) ? c : b; });
+    // מתחילים מהטבלה הראשונה שיש בה תנועות; הייבוא ממשיך דרך כל הטבלאות שאחריה וממפה כל אחת מחדש
+    var best = cands.filter(function (c) { return c.n > 0; })[0] || cands.reduce(function (b, c) { return c.score > b.score ? c : b; });
     return { headerRow: best.row, map: best.map };
   }
 
+  /* PDF -> שורות טבלה. pages = [[{x, y, w, str}]] (כמו ש-pdf.js נותן). מקבצים פריטים לשורות לפי גובה,
+     מוצאים את שורת הכותרות ומשייכים כל פריט לעמודה הקרובה אליו. עמוד בלי כותרת משתמש בעמודות של הקודם */
+  function pdfRows(pages) {
+    var out = [], cols = null;
+    pages.forEach(function (items) {
+      var lines = [];
+      items.filter(function (it) { return String(it.str).trim(); }).sort(function (a, b) { return b.y - a.y; }).forEach(function (it) {
+        var l = lines[lines.length - 1];
+        if (l && Math.abs(l.y - it.y) <= 3) l.items.push(it); else lines.push({ y: it.y, items: [it] });
+      });
+      var cells = function (l) { return l.items.map(function (it) { return String(it.str).trim(); }); };
+      lines.forEach(function (l) {
+        var hm = rowMap(cells(l));
+        if (hm) cols = l.items.map(function (it) { return { c: it.x + (it.w || 0) / 2, t: String(it.str).trim() }; }).sort(function (a, b) { return b.c - a.c; });
+        if (!cols) { out.push(cells(l)); return; }
+        var row = cols.map(function () { return ''; });
+        l.items.forEach(function (it) {
+          var c = it.x + (it.w || 0) / 2, bi = -1, bd = 1e9;
+          cols.forEach(function (k, i) { var d = Math.abs(k.c - c); if (d < bd) { bd = d; bi = i; } });
+          if (bd > 90) return; // רעש בשוליים (מספרי עמוד, סימונים)
+          row[bi] = row[bi] ? row[bi] + ' ' + String(it.str).trim() : String(it.str).trim();
+        });
+        out.push(hm ? cols.map(function (k) { return k.t; }) : row);
+      });
+    });
+    return out;
+  }
+
+  function topMonth(txs) { var c = {}; txs.forEach(function (t) { c[t.month] = (c[t.month] || 0) + 1; }); return Object.keys(c).sort(function (a, b) { return c[b] - c[a]; })[0]; }
   function hashStr(s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 
   /* הופך שורות לתנועות. opts: {kind:'credit'|'bank', who, rules, existingKeys:Set, map, headerRow}
      מחזיר {txs, skipped, duplicates, settlements, incomes} */
   function rowsToTransactions(rows, opts) {
-    var map = opts.map, foreignSec = false, out = [], skipped = 0, dup = 0, seen = {}, existing = opts.existingKeys || new Set();
+    var map = opts.map, secCur = (rowMap(rows[opts.headerRow]) || {}).foreign || null, rates = opts.rates || {}, need = {}, curs = {}, fxN = 0, out = [], skipped = 0, dup = 0, seen = {}, existing = opts.existingKeys || new Set();
     var monthsCount = {};
     var parsed = [];
     for (var r = opts.headerRow + 1; r < rows.length; r++) {
       var row = rows[r] || [];
-      // כותרת של טבלה נוספת באותו דוח: ממפים מחדש. טבלה במטבע זר מדלגים (הסכום בה לא בשקלים)
+      // כותרת של טבלה נוספת באותו דוח (בארץ / חו"ל / דולר / יורו): ממפים מחדש ושומרים את מטבע הטבלה
       var hm = rowMap(row);
-      if (hm && r > opts.headerRow) { map = hm.map; foreignSec = hm.foreign; continue; }
-      if (foreignSec) { if (parseDate(row[map.date])) skipped++; continue; }
+      if (hm && r > opts.headerRow) { map = hm.map; secCur = hm.foreign; continue; }
       var date = parseDate(row[map.date]);
       var desc = String(row[map.desc] == null ? '' : row[map.desc]).trim();
       if (!date || !desc || /סה"?כ|סה״כ|total/i.test(desc)) { skipped++; continue; }
@@ -246,6 +284,13 @@
         if (d || c) { amt = Math.abs(d) - Math.abs(c); signedFromDC = true; }
       }
       if (amt == null || amt === 0) { skipped++; continue; }
+      // מטבע זר: ממירים לשקלים לפי השער שהאפליקציה הביאה (או שהוזן ידנית). בלי שער: מדלגים ומבקשים אותו
+      var cur = (map.chargeCur != null && curCode(row[map.chargeCur])) || secCur, fx = null;
+      if (cur) {
+        curs[cur] = 1;
+        if (!(rates[cur] > 0)) { need[cur] = 1; skipped++; continue; }
+        fx = { cur: cur, orig: amt, rate: rates[cur] }; amt = Math.round(amt * rates[cur]); fxN++;
+      }
       // בדוח בנק עם עמודת סכום אחת: שלילי = הוצאה. נהפוך לסימון אחיד: חיובי = הוצאה
       if (opts.kind === 'bank' && !signedFromDC && map.charge != null) amt = -amt;
       var extra = map.extra != null ? String(row[map.extra] || '') : '';
@@ -253,7 +298,8 @@
       if (im && +im[2] > 1) inst = { n: +im[1], of: +im[2] };
       var sector = map.sector != null ? row[map.sector] : null;
       var card = map.card != null && /^\d{4}$/.test(String(row[map.card]).trim()) ? 'כרטיס ' + String(row[map.card]).trim() : null;
-      parsed.push({ card: card, date: date, desc: desc, amt: amt, inst: inst, sector: sector, bal: map.balance != null ? toAg(row[map.balance]) : null });
+      var bd = map.billDate != null && map.billDate !== map.date ? parseDate(row[map.billDate]) : null;
+      parsed.push({ fx: fx, bd: bd, card: card, date: date, desc: desc, amt: amt, inst: inst, sector: sector, bal: map.balance != null ? toAg(row[map.balance]) : null });
       if (!inst || inst.n === 1) monthsCount[monthOf(date)] = (monthsCount[monthOf(date)] || 0) + 1;
     }
     // היתרה העדכנית: השורה האחרונה בתאריך המאוחר ביותר, לפי כיוון המיון של הדוח
@@ -276,14 +322,15 @@
       else if (p.amt < 0) kind = 'refund';
       cls = (kind === 'expense' || kind === 'refund') ? classify(p.desc, opts.rules, p.sector) : { catId: null, ask: false, options: [], reason: '' };
       // תשלומים: החיוב שייך לחודש הדוח, לא לתאריך הרכישה המקורי
-      var month = (p.inst && p.inst.n > 1 && domMonth) ? domMonth : monthOf(p.date);
+      // החודש = חודש החיוב בכרטיס (קנייה בחו"ל יורדת מאוחר יותר). בלי תאריך חיוב: תשלומים לחודש הדוח, השאר לפי תאריך הקנייה
+      var month = p.bd ? monthOf(p.bd) : (p.inst && p.inst.n > 1 && domMonth) ? domMonth : monthOf(p.date);
       out.push({
         key: key, date: p.date, month: month, desc: p.desc, amount: p.amt, kind: kind, who: opts.who || 'joint',
         catId: cls.ask ? null : cls.catId, suggest: cls.options.length ? cls.options : (cls.catId ? [cls.catId] : []),
-        askReason: cls.ask ? cls.reason : '', confidence: cls.confidence, installment: p.inst, source: opts.kind, account: opts.account || p.card || undefined
+        askReason: cls.ask ? cls.reason : '', confidence: cls.confidence, installment: p.inst, source: opts.kind, account: opts.account || p.card || undefined, fx: p.fx || undefined
       });
     });
-    return { txs: out, skipped: skipped, duplicates: dup, settlements: settlements, incomes: incomes, month: domMonth, balance: lastBalance };
+    return { txs: out, skipped: skipped, duplicates: dup, settlements: settlements, incomes: incomes, month: topMonth(out) || domMonth, balance: lastBalance, currencies: Object.keys(curs), needRates: Object.keys(need), fxCount: fxN };
   }
 
   // ---------- חישובי חודש ----------
@@ -493,7 +540,7 @@
 
   var api = {
     toAg: toAg, fmt: fmt, parseDate: parseDate, monthOf: monthOf, addMonths: addMonths, monthName: monthName, daysInMonth: daysInMonth, ymd: ymd,
-    norm: norm, merchantKey: merchantKey, classify: classify, detectColumns: detectColumns, rowsToTransactions: rowsToTransactions,
+    norm: norm, merchantKey: merchantKey, classify: classify, detectColumns: detectColumns, rowsToTransactions: rowsToTransactions, pdfRows: pdfRows, curCode: curCode,
     HEADER_ALIASES: HEADER_ALIASES, spentByCat: spentByCat, incomeTotal: incomeTotal, activeTx: activeTx, fixedStatus: fixedStatus,
     watchdog: watchdog, paymentsAgent: paymentsAgent, incomeAgent: incomeAgent, forecast: forecast, monthlyReport: monthlyReport,
     reportDue: reportDue, merge: merge, uid: uid, emptyState: emptyState, catMap: catMap, budgetTotal: budgetTotal, HEB_MONTHS: HEB_MONTHS, jobEstimate: jobEstimate
