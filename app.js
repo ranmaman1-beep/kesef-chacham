@@ -95,7 +95,7 @@ let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || E.emptyState(); } catch { S = E.emptyState(); }
 S.jobs = S.jobs || [];
 const today = () => E.ymd(new Date());
-const ui = { tab: 'home', month: E.monthOf(today()), seg: 'budget', aseg: 'chief', filter: 'all', q: '', reportMonth: null };
+const ui = { tab: 'home', month: E.monthOf(today()), seg: 'budget', aseg: 'chief', filter: 'all', cat: '', q: '', reportMonth: null };
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* באפליקציה של Claude: הענן שומר */ } cloudPush(); }
 // חלון אישור בתוך העמוד (confirm של הדפדפן חסום כשרצים בתוך Claude)
 function ask(msg, yes = 'כן', no = 'ביטול') { return new Promise(res => { const done = v => { ov.remove(); res(v); };
@@ -257,7 +257,12 @@ function vTx() {
   const F = [['all', 'הכול'], ['pending', 'ממתין לסיווג'], ['unexp', 'לא צפוי'], ['a', S.settings.names.a], ['b', S.settings.names.b], ['joint', 'משותף'], ['inc', 'הכנסות מהבנק']];
   const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'סינון' }, F.map(([k, l]) => h('button', { class: 'chip', 'aria-pressed': String(ui.filter === k), onclick: () => { ui.filter = k; render(); } }, l)));
   const out = h('div', {});
-  v.append(h('div', { class: 'search' }, ic('search', 'sm'), search), chips, out,
+  // רק קטגוריות שיש להן תנועות בחודש הזה, עם מספר התנועות
+  const cnt = {}; list.forEach(t => { if (t.kind !== 'income' && t.catId) cnt[t.catId] = (cnt[t.catId] || 0) + 1; });
+  const catSel = h('select', { class: 'in', 'aria-label': 'סינון לפי קטגוריה', style: 'margin-top:8px', onchange: e => { ui.cat = e.target.value; draw(); } },
+    h('option', { value: '' }, 'כל הקטגוריות'),
+    cats().filter(c => cnt[c.id] || c.id === ui.cat).sort((a, b) => a.name.localeCompare(b.name, 'he')).map(c => h('option', { value: c.id, selected: c.id === ui.cat || null }, c.name + ' (' + (cnt[c.id] || 0) + ')')));
+  v.append(h('div', { class: 'search' }, ic('search', 'sm'), search), chips, catSel, out,
     h('div', { class: 'row', style: 'margin-top:16px;gap:8px' }, h('button', { class: 'btn w', onclick: () => pickStatement() }, ic('upload'), 'ייבוא דוח')));
   function draw() {
     const q = ui.q.trim().toLowerCase();
@@ -267,7 +272,7 @@ function vTx() {
       if (ui.filter === 'inc') return t.kind === 'income';
       if (['a', 'b', 'joint'].includes(ui.filter)) return (t.who || 'joint') === ui.filter;
       return true;
-    }).filter(t => !q || t.desc.toLowerCase().includes(q) || String(t.amount / 100).includes(q)).sort((a, b) => b.date.localeCompare(a.date));
+    }).filter(t => !ui.cat || t.catId === ui.cat).filter(t => !q || t.desc.toLowerCase().includes(q) || String(t.amount / 100).includes(q)).sort((a, b) => b.date.localeCompare(a.date));
     if (!f.length) return out.replaceChildren(h('div', { class: 'card empty' }, ic('file'), h('div', {}, list.length ? 'אין תנועות שמתאימות לסינון' : 'אין עדיין תנועות ב' + E.monthName(ui.month)), h('div', { class: 'small faint' }, 'אפשר להעלות דוח אשראי או בנק (Excel / CSV)')));
     const total = f.filter(t => t.kind !== 'income').reduce((s, t) => s + t.amount, 0);
     const nodes = [h('div', { class: 'small muted', style: 'margin:4px 4px 0' }, f.length + ' תנועות · ', money(total))]; let d = '';
