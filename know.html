@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070B16">
+<title>מה פנינה יודעת · כסף חכם</title>
+<meta name="description" content="עוסק פטור, דוחות, זכויות צרכן, תביעה קטנה והחלטות כספיות גדולות: הידע המקצועי של הבוט בכסף חכם.">
+<link rel="icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;600;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="sc/scrollcraft.css">
+<style>
+  :root {
+    --sc-canvas: #070B16;  --sc-surface: #0E1526;
+    --sc-ink: #EEF2F8;     --sc-ink-soft: #94A3B8;
+    --sc-accent: #34D399;  --sc-accent-ink: #04130D;
+    --sc-font-display: "Heebo", system-ui, sans-serif;
+    --sc-font-text: "Heebo", system-ui, sans-serif;
+    --warn: #FBBF24; --line: rgba(148,163,184,.16);
+  }
+  body { direction: rtl; }
+  a { color: inherit; }
+  .bar { position: fixed; inset: 0 0 auto 0; z-index: 30; display: flex; align-items: center; justify-content: space-between;
+    padding: max(12px, env(safe-area-inset-top)) clamp(16px, 4vw, 40px) 12px; background: linear-gradient(#070B16e6, #070B1600); }
+  .bar__back { font-size: 15px; color: var(--sc-ink-soft); text-decoration: none; padding: 10px 4px; }
+  .cta { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 999px; font-weight: 700; font-size: 15px;
+    background: var(--sc-accent); color: var(--sc-accent-ink); text-decoration: none; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+  .cta:focus-visible, .q:focus-visible, .bar__back:focus-visible { outline: 2px solid var(--sc-ink); outline-offset: 3px; }
+
+  /* 1 hero: שלוש שכבות שזזות בקצב שונה, הכותרת בין האמצעית לקדמית */
+  .hero { position: relative; min-height: 100svh; overflow: hidden; display: grid; align-items: center; }
+  .plane { position: absolute; inset: -10% -5%; pointer-events: none; }
+  .plane--back { background:
+      radial-gradient(60% 45% at 78% 30%, rgba(52,211,153,.16), transparent 70%),
+      radial-gradient(50% 40% at 15% 80%, rgba(96,165,250,.14), transparent 70%),
+      linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 100% 56px; }
+  .plane--mid { display: grid; place-items: center start; padding-inline-start: 4vw; }
+  .glyph { font: 900 min(62vw, 560px)/1 var(--sc-font-display); color: rgba(148,163,184,.07); }
+  .bubble { position: absolute; padding: 10px 14px; border-radius: 16px 16px 4px 16px; font-size: clamp(13px, 1.4vw, 16px);
+    background: rgba(14,21,38,.86); border: 1px solid var(--line); color: var(--sc-ink-soft); box-shadow: 0 10px 30px rgba(0,0,0,.4); white-space: nowrap; }
+  .hero__copy { position: relative; z-index: 2; padding: 0 clamp(20px, 7vw, 96px); max-width: 760px; }
+  .hero__copy p { max-width: 34ch; margin-top: 18px; }
+
+  /* 2 מתח */
+  .argument { display: grid; place-content: center; gap: 2vh; padding: 0 clamp(20px, 8vw, 120px); }
+  .argument p { font: 800 clamp(26px, 5vw, 60px)/1.15 var(--sc-font-display); }
+  .argument p:last-child { color: var(--sc-accent); }
+
+  /* 3 מפנה: שיחה קצרה */
+  .turn { display: grid; gap: clamp(28px, 5vw, 72px); grid-template-columns: 1fr; align-items: center; }
+  @media (min-width: 860px) { .turn { grid-template-columns: 1fr 1fr; } }
+  .chat { display: grid; gap: 10px; padding: 20px; border-radius: 22px; background: var(--sc-surface); border: 1px solid var(--line); }
+  .msg { max-width: 88%; padding: 12px 14px; border-radius: 16px; font-size: 15px; line-height: 1.55; }
+  .msg--me { justify-self: start; background: #1E3A8A; color: #E0E7FF; border-bottom-right-radius: 4px; }
+  .msg--bot { justify-self: end; background: #111B30; border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .msg small { display: block; margin-top: 8px; color: var(--sc-ink-soft); font-size: 12px; }
+
+  /* 4 שיא: התחזית מול התקרה */
+  .meter { display: grid; align-content: center; gap: 22px; padding: 0 clamp(20px, 7vw, 110px); }
+  .meter__head { display: flex; justify-content: space-between; align-items: end; gap: 16px; flex-wrap: wrap; }
+  .meter__total { font: 900 clamp(40px, 8vw, 104px)/1 var(--sc-font-display); font-variant-numeric: tabular-nums; }
+  .meter__month { font-size: clamp(18px, 2.2vw, 26px); color: var(--sc-ink-soft); }
+  .track { position: relative; height: clamp(54px, 9vh, 84px); border-radius: 14px; background: #0B1222; border: 1px solid var(--line); }
+  .fill { position: absolute; inset: 0 0 0 auto; transition: transform .35s cubic-bezier(.2,.7,.2,1); width: 100%; border-radius: 13px; transform-origin: right; transform: scaleX(.5);
+    background: linear-gradient(270deg, #059669, var(--sc-accent)); transition: background-color .3s; }
+  .meter[data-over] .fill { background: linear-gradient(270deg, #B45309, var(--warn)); }
+  .ceil { position: absolute; top: -10px; bottom: -10px; width: 2px; background: var(--sc-ink); }
+  .ceil__label { position: absolute; top: calc(100% + 14px); transform: translateX(50%); white-space: nowrap; font-size: 13px; color: var(--sc-ink-soft); }
+  .months { display: grid; grid-template-columns: repeat(6, 1fr); font-size: 13px; color: var(--sc-ink-soft); margin-top: 44px; }
+  .months span[data-on] { color: var(--sc-ink); }
+  .verdict { min-height: 3.2em; font: 700 clamp(18px, 2.4vw, 28px)/1.4 var(--sc-font-display); opacity: 0; transform: translateY(10px); transition: opacity .4s, transform .4s; }
+  .meter[data-over] .verdict { opacity: 1; transform: none; color: var(--warn); }
+  .meter__note { font-size: 13px; color: var(--sc-ink-soft); }
+
+  /* 5 טווח: מסילה */
+  .rail { display: flex; gap: clamp(14px, 2vw, 24px); align-items: stretch; padding: 0 clamp(20px, 6vw, 80px); height: 100%; align-content: center; flex-wrap: nowrap; }
+  .rail__lead { flex: 0 0 min(78vw, 380px); align-self: center; direction: rtl; }
+  .q { flex: 0 0 min(74vw, 320px); align-self: center; display: grid; gap: 14px; padding: 26px 22px; min-height: 260px; border-radius: 22px; direction: rtl; text-decoration: none;
+    background: linear-gradient(160deg, #111B30, #0B1222); border: 1px solid var(--line); box-shadow: 0 18px 40px rgba(0,0,0,.4); }
+  .q b { font: 800 22px/1.25 var(--sc-font-display); }
+  .q p { color: var(--sc-ink-soft); font-size: 15px; line-height: 1.55; }
+  .q span { align-self: end; color: var(--sc-accent); font-weight: 700; }
+
+  /* 6 מספרים */
+  .nums { display: grid; gap: clamp(24px, 4vw, 48px); grid-template-columns: 1fr; }
+  @media (min-width: 860px) { .nums { grid-template-columns: repeat(3, 1fr); } }
+  .num b { display: block; font: 900 clamp(40px, 6vw, 72px)/1 var(--sc-font-display); font-variant-numeric: tabular-nums; }
+  .num p { margin-top: 10px; color: var(--sc-ink-soft); line-height: 1.55; }
+  .limits { margin-top: clamp(32px, 5vw, 64px); max-width: 60ch; padding-inline-start: 18px; border-inline-start: 2px solid var(--sc-accent); color: var(--sc-ink-soft); line-height: 1.7; }
+
+  /* 7 סגירה */
+  .close { display: grid; place-content: center; justify-items: center; text-align: center; gap: 28px; padding: 0 24px; }
+  .close .cta { min-height: 56px; padding: 0 34px; font-size: 18px; }
+  .foot { position: absolute; inset: auto 0 max(18px, env(safe-area-inset-bottom)) 0; text-align: center; font-size: 12px; color: var(--sc-ink-soft); padding: 0 20px; }
+</style>
+</head>
+<body>
+<span data-sc-progress></span>
+
+<header class="bar">
+  <a class="bar__back" href="./">חזרה לאפליקציה</a>
+  <a class="cta" href="./?tab=chat">שאלו את פנינה</a>
+</header>
+
+<main>
+  <!-- 1 סקרנות: שכבות -->
+  <section class="hero" data-sc-act="flow" data-sc-drift="#070B16">
+    <div class="plane plane--back" data-sc-parallax="-1.2" aria-hidden="true"></div>
+    <div class="plane plane--mid" data-sc-parallax="-0.5" aria-hidden="true"><span class="glyph">₪</span></div>
+    <div class="hero__copy sc-stack" data-sc-in data-sc-stagger="70">
+      <h1 class="sc-display sc-display--xl">פנינה יודעת יותר מתקציב.</h1>
+      <p class="sc-body">עוסק פטור, דוחות, זכויות צרכן, תביעה קטנה והחלטות כספיות גדולות. היא קוראת את הידע רק כשאתם שואלים.</p>
+    </div>
+    <div class="plane" data-sc-parallax="0.45" aria-hidden="true">
+      <span class="bubble" style="top:18%;left:6%">כמה נשאר לי עד התקרה?</span>
+      <span class="bubble" style="top:64%;left:12%">קיבלנו דוח חניה</span>
+      <span class="bubble" style="top:80%;right:8%">הטכנאי לא הגיע</span>
+      <span class="bubble" style="top:34%;left:38%">לקנות רכב בתשלומים?</span>
+    </div>
+  </section>
+
+  <!-- 2 מתח -->
+  <section data-sc-act="pin" data-sc-span="2.6" data-sc-drift="#0A1020">
+    <div data-sc-stage class="argument">
+      <p data-sc-cue="0 0.3 0">דוח חניה על השמשה.</p>
+      <p data-sc-cue="0.24 0.56">טכנאי שאמרו שיגיע בעשר.</p>
+      <p data-sc-cue="0.5 0.82">עסק קטן שמתקרב לתקרה.</p>
+      <p data-sc-cue="0.76">ולזה אין כפתור באפליקציה של הבנק.</p>
+    </div>
+  </section>
+
+  <!-- 3 הקלה: שקט לפני השיא -->
+  <section class="sc-section" data-sc-act="flow" data-sc-drift="#070B16">
+    <div class="sc-wrap turn">
+      <div class="sc-stack" data-sc-in data-sc-stagger="70">
+        <h2 class="sc-display sc-display--lg">עכשיו יש למי לשאול.</h2>
+        <p class="sc-body">כשהשאלה נוגעת לאחד הנושאים, פנינה טוענת את הידע שלו, עונה רק לפי מה שכתוב בו, ומסיימת בשורה שאומרת מה התשובה לא.</p>
+      </div>
+      <div data-sc-reveal="up" data-sc-reveal-at="0.1 0.5">
+        <div class="chat" role="img" aria-label="דוגמה לשיחה עם פנינה על פיצוי מטכנאי שאיחר">
+          <div class="msg msg--me">טכנאי איחר בשלוש שעות. מגיע לנו משהו?</div>
+          <div class="msg msg--bot">אם החוק חל על השירות, יש שעתיים המתנה מותרות. 300 ₪ אחרי שעתיים נוספות, ו-600 ₪ אחרי שלוש.<small>זו המחשה, לא ייעוץ משפטי.</small></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 שיא: כל גלילה היא חודש -->
+  <section data-sc-act="pin" data-sc-span="4.2" data-sc-drift="#0B0F1C" id="peak">
+    <div data-sc-stage class="meter" id="meter">
+      <div class="meter__head">
+        <div>
+          <div class="meter__month" id="mMonth">יולי</div>
+          <div class="meter__total" id="mTotal" aria-live="off">95,000 ₪</div>
+        </div>
+        <p class="sc-body" style="max-width:30ch">עוסק פטור הכניס 95,000 ₪ עד יולי, בקצב של 14,000 ₪ בחודש. גללו, וכל גלילה היא עוד חודש.</p>
+      </div>
+      <div class="track" aria-hidden="true">
+        <div class="fill" id="mFill"></div>
+        <div class="ceil" id="mCeil"><span class="ceil__label">תקרה 122,833 ₪ (2026)</span></div>
+      </div>
+      <div class="months" id="mMonths" aria-hidden="true"><span>יולי</span><span>אוגוסט</span><span>ספטמבר</span><span>אוקטובר</span><span>נובמבר</span><span>דצמבר</span></div>
+      <p class="verdict">ספטמבר. כאן התקרה נחצית, ולכן חובת ההודעה חלה כבר עכשיו, לא כשהכסף יגיע.</p>
+      <p class="meter__note">דוגמה מחושבת באותו חישוב שפנינה עושה, לא הנתונים שלכם. לסוף השנה: 165,000 ₪.</p>
+    </div>
+  </section>
+
+  <!-- 5 טווח: שמונה שאלות -->
+  <section data-sc-act="pan" data-sc-span="3.4" data-sc-drift="#070B16">
+    <div data-sc-stage dir="ltr">
+      <div class="rail" data-sc-pan="0.06" id="rail">
+        <div class="rail__lead sc-stack">
+          <h2 class="sc-display sc-display--md">שמונה דברים לשאול.</h2>
+          <p class="sc-body">לחיצה על כרטיס שולחת את השאלה לפנינה.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6 ביטחון: מספרים אמיתיים בלבד, כל אחד עם שנה -->
+  <section class="sc-section" data-sc-drift="#0A1020">
+    <div class="sc-wrap">
+      <div class="nums" data-sc-in data-sc-stagger="80">
+        <div class="num"><b><span data-sc-count="0 122,833">0</span> ₪</b><p>תקרת המחזור של עוסק פטור, נכון ל-2026.</p></div>
+        <div class="num"><b><span data-sc-count="0 39,900">0</span> ₪</b><p>התקרה לתביעה קטנה, מ-1.1.2026.</p></div>
+        <div class="num"><b><span data-sc-count="0 600">0</span> ₪</b><p>פיצוי לפי סעיף 18א כשטכנאי איחר שלוש שעות מעבר לזמן ההמתנה.</p></div>
+      </div>
+      <p class="limits" data-sc-in>פנינה נותנת מידע כללי ומסבירה מה לבדוק. היא לא רואה חשבון ולא עורכת דין, לא מבטיחה תוצאה ולא ממציאה מספר שאין לה. בלי חיבור לאינטרנט הידע הזה לא זמין.</p>
+    </div>
+  </section>
+
+  <!-- 7 נחיתה -->
+  <section data-sc-act="pin" data-sc-span="1.15" data-sc-drift="#070B16">
+    <div data-sc-stage class="close" data-sc-spotlight>
+      <h2 class="sc-display sc-display--lg" data-sc-cue="0.06" data-sc-kinetic="lines">השאלה הבאה כבר לא תחכה לרואה החשבון.</h2>
+      <a class="cta" href="./?tab=chat" data-sc-magnet="0.26" data-sc-cue="0.06" data-sc-rise="0">שאלו את פנינה</a>
+      <p class="foot">מידע כללי, לא ייעוץ מס או ייעוץ משפטי. חלק מהידע מבוסס על הסקילים Shekel ו-Jewish Legal Assistant (רישיון MIT).</p>
+    </div>
+  </section>
+</main>
+
+<script>
+  // אותה רשימה כמו KNOWLEDGE ב-app.js
+  var TOPICS = [
+    ['עוסק פטור', 'קבלה או חשבונית, תקרה, ניכוי במקור, מעבר למורשה', 'כמה נשאר לי עד תקרת עוסק פטור?'],
+    ['פתיחת עוסק', 'פטור או מורשה, עסק זעיר, ביטוח לאומי לעצמאי', 'איך פותחים עוסק פטור?'],
+    ['הוצאות מוכרות', 'טלפון, רכב, בית, ציוד, 30% של עסק זעיר', 'איזה חלק מהטלפון מוכר לעצמאי?'],
+    ['מועדים לעצמאי', 'הצהרה שנתית, דוח שנתי, מקדמות', 'מתי צריך להגיש את הדוח השנתי?'],
+    ['דוחות וקנסות', 'חניה, תנועה, מצלמה ונת"צ: ערעור ומועדים', 'קיבלנו דוח חניה, איך מערערים?'],
+    ['זכויות צרכן', 'ביטול עסקה, טכנאי שאיחר, מוצר פגום, ספאם', 'איך מבטלים עסקה ומקבלים כסף בחזרה?'],
+    ['תביעה קטנה', 'תקרה, אגרה, כתב תביעה, ראיות', 'איך מגישים תביעה קטנה?'],
+    ['החלטה גדולה', 'חמש זוויות והכרעה אחת', 'כדאי לנו לקנות רכב חדש בתשלומים?']
+  ];
+  var rail = document.getElementById('rail');
+  TOPICS.forEach(function (t) {
+    var a = document.createElement('a');
+    a.className = 'q'; a.href = './?ask=' + encodeURIComponent(t[2]); a.setAttribute('data-sc-tilt', '5');
+    a.innerHTML = '<b></b><p></p><span></span>';
+    a.children[0].textContent = t[0]; a.children[1].textContent = t[1]; a.children[2].textContent = t[2];
+    rail.appendChild(a);
+  });
+</script>
+<script src="sc/scrollcraft.js"></script>
+<script>
+  ScrollCraft.mount(document.body);
+  // השיא: התקדמות המערכה (--sc-p מהמנוע) הופכת לחודשים, 95,000 ועוד 14,000 לחודש מיולי
+  (function () {
+    var act = document.getElementById('peak'), meter = document.getElementById('meter');
+    var fill = document.getElementById('mFill'), total = document.getElementById('mTotal'), month = document.getElementById('mMonth');
+    var ceil = document.getElementById('mCeil'), ms = document.getElementById('mMonths').children;
+    var NAMES = ['יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'], START = 95000, RATE = 14000, CEIL = 122833, MAX = 180000;
+    ceil.style.right = (CEIL / MAX * 100) + '%';
+    var last = -1;
+    function frame() {
+      var p = parseFloat(act.style.getPropertyValue('--sc-p')) || 0;
+      var m = Math.min(5, Math.max(0, (p - 0.08) / 0.7 * 5)); // 0..5 חודשים אחרי יולי
+      if (Math.abs(m - last) > 0.001) {
+        last = m;
+        var i = Math.round(m);
+        fill.style.transform = 'scaleX(' + ((START + RATE * i) / MAX).toFixed(4) + ')';
+        total.textContent = Math.round(START + RATE * i).toLocaleString('he-IL') + ' ₪';
+        month.textContent = NAMES[i];
+        for (var k = 0; k < ms.length; k++) k <= i ? ms[k].setAttribute('data-on', '') : ms[k].removeAttribute('data-on');
+        START + RATE * i > CEIL ? meter.setAttribute('data-over', '') : meter.removeAttribute('data-over');
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  })();
+</script>
+</body>
+</html>

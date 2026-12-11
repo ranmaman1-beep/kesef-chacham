@@ -644,6 +644,7 @@ function vAgents() {
   // ידע מקצועי של הבוט: לחיצה פותחת את הצ'אט עם השאלה
   v.append(h('div', { class: 'card sec' }, h('div', { class: 'row' }, h('div', { class: 'chip-ico', style: '--hue:#A78BFA' }, ic('sparkles')), h('b', { class: 'grow' }, 'ידע מקצועי בצ\'אט')),
     h('p', { class: 'small muted', style: 'margin:6px 0 10px' }, 'עוסק פטור ועצמאים, דוחות וקנסות, זכויות צרכן, תביעות קטנות, והחלטות כספיות גדולות. מידע כללי, לא ייעוץ מס או ייעוץ משפטי.'),
+    h('a', { class: 'btn sm', href: 'know.html', style: 'margin-bottom:10px;display:inline-flex' }, 'לדף הידע המלא'),
     h('div', { class: 'chips', style: 'flex-wrap:wrap' }, KNOWLEDGE.map(k => h('button', { class: 'chip', onclick: () => { ui.tab = 'chat'; render(); send(k.ask); } }, k.ask)))));
   return v;
 }
@@ -1301,3 +1302,7 @@ async function receiptByClaude(file) {
 
 render();
 initClaude();
+{ // מדף הידע (know.html): ?ask=שאלה פותח את הצ'אט ושולח אותה, ?tab=chat רק פותח
+  const qp = new URLSearchParams(location.search), q = qp.get('ask');
+  if (q || qp.get('tab') === 'chat') { history.replaceState(null, '', location.pathname); ui.tab = 'chat'; render(); if (q) send(q.slice(0, 300)); }
+}
