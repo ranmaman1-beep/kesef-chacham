@@ -945,7 +945,7 @@ function vSettings() {
       h('p', { class: 'small muted', style: 'margin-top:0' }, 'בלי חיבור, ' + botName() + ' עובד במוח מקומי שמבין פקודות נפוצות, בלי אינטרנט ובלי לשלוח נתונים. כדי שיבין כל ניסוח וידבר כמו בן אדם, אפשר לחבר מפתח חינמי של Google Gemini: נכנסים ל-aistudio.google.com, "Get API key", ומדביקים כאן. במצב הזה סיכום הנתונים (סכומים, קטגוריות, שמות שהזנתם) נשלח ל-Google בכל שאלה.'),
       h('label', { class: 'f' }, 'שם הבוט'), h('input', { class: 'in', value: botName(), 'aria-label': 'שם הבוט', onchange: e => { S.settings.botName = e.target.value.trim() || 'כספי'; save(); toast('נשמר'); } }),
       h('label', { class: 'f' }, 'מפתח Gemini (לא חובה)'), h('input', { class: 'in', type: 'password', autocomplete: 'off', value: (S.settings.ai || {}).key || '', 'aria-label': 'מפתח Gemini', placeholder: 'AIza...', onchange: e => { S.settings.ai = Object.assign({ model: 'gemini-flash-latest' }, S.settings.ai, { key: e.target.value.trim() }); save(); toast(e.target.value.trim() ? 'המוח החכם חובר' : 'חזרה למוח המקומי'); } }),
-      h('label', { class: 'f' }, 'מודל'), h('input', { class: 'in', value: (S.settings.ai || {}).model || 'gemini-flash-latest', 'aria-label': 'שם המודל', dir: 'ltr', onchange: e => { S.settings.ai = Object.assign({}, S.settings.ai, { model: e.target.value.trim() || 'gemini-flash-latest' }); save(); } }),
+      h('label', { class: 'f' }, 'מודל'), h('input', { class: 'in', value: ((S.settings.ai || {}).model || '').replace('gemini-flash-latest', '') || BRAIN_MODEL, 'aria-label': 'שם המודל', dir: 'ltr', onchange: e => { S.settings.ai = Object.assign({}, S.settings.ai, { model: e.target.value.trim() || 'gemini-flash-latest' }); save(); } }),
       h('div', { class: 'row', style: 'gap:8px;margin-top:12px' },
         h('button', { class: 'btn sm w', onclick: () => sheet('מה ' + botName() + ' זוכר', h('div', {}, live(S.memory || []).length ? live(S.memory).map(m => h('div', { class: 'row between note' }, h('span', {}, m.text), h('button', { class: 'iconbtn', 'aria-label': 'מחיקה מהזיכרון', onclick: e => { m.deleted = true; m.updatedAt = Date.now(); save(); e.currentTarget.parentElement.remove(); } }, ic('trash', 'sm')))) : h('p', { class: 'muted' }, 'עוד אין זיכרונות. כתבו בצ\'אט "תזכור ש..."'))) }, 'זיכרון'),
         h('button', { class: 'btn sm w', onclick: async () => { if (await ask('לנקות את היסטוריית הצ\'אט? הזיכרון נשאר.')) { S.chat = []; save(); toast('נוקה'); } } }, 'ניקוי צ\'אט'))),
@@ -1144,21 +1144,27 @@ function advisorPrompt(ctx) {
 async function aiTurn(text) {
   const ctx = JSON.stringify(A.aiContext(S, today()), (k, v) => typeof v === 'number' && /amount|budget|spent|income|projected|end|balance|target|saved|monthly/i.test(k) ? Math.round(v) / 100 : v);
   const sys = advisorPrompt(ctx);
-  const hist = S.chat.slice(-14).map(m => ({ role: m.role === 'me' ? 'user' : 'model', parts: [{ text: m.text }] }));
+  // בלי הערות "המוח החכם לא זמין" מתשובות קודמות, שלא יבלבלו את המודל
+  const hist = S.chat.slice(-14).map(m => ({ role: m.role === 'me' ? 'user' : 'model', parts: [{ text: (m.text || '').replace(/\n?\(המוח החכם לא זמין[^)]*\)/g, '').trim() || '...' }] }));
   const contents = hist; let done = [];
-  const ai = S.settings.ai || {}, model = (ai.model || 'gemini-flash-latest').trim();
+  // flash-latest היה ברירת המחדל הישנה ואיטי מדי (35-90 שניות): גם עם מפתח אישי עוברים למודל המהיר
+  const ai = S.settings.ai || {}, model = !ai.model || ai.model.trim() === 'gemini-flash-latest' ? BRAIN_MODEL : ai.model.trim();
+  let viaKey = !!ai.key;
   for (let i = 0; i < 5; i++) {
-    const req = { systemInstruction: { parts: [{ text: sys }] }, contents, tools: AI_TOOLS, generationConfig: ai.key ? { temperature: 0.5 } : { temperature: 0.5, thinkingConfig: { thinkingLevel: 'low' } } }; // low: כ-2 פי מהר, אותה איכות (נבדק)
+    const req = { systemInstruction: { parts: [{ text: sys }] }, contents, tools: AI_TOOLS, generationConfig: /^gemini-3/.test(viaKey ? model : BRAIN_MODEL) ? { temperature: 0.5, thinkingConfig: { thinkingLevel: 'low' } } : { temperature: 0.5 } }; // low: כ-2 פי מהר, אותה איכות (נבדק)
     // מפתח אישי: ישר ל-Google. אחרת: דרך השרת המשפחתי, שמחזיק את המפתח החינמי
-    const call = () => ai.key ? fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key }, body: JSON.stringify(req), signal: AbortSignal.timeout(30000) })
+    const call = () => viaKey ? fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key }, body: JSON.stringify(req), signal: AbortSignal.timeout(30000) })
       : fetch(BRAIN_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ h: famCode(), model: BRAIN_MODEL, body: req }), signal: AbortSignal.timeout(30000) });
     // באייפון חיבור שנקטע (מעבר רשת, האפליקציה ברקע) נראה כ-TypeError: מנסים שוב, ואם האפליקציה ברקע מחכים שתחזור
     let r;
     try { r = await call(); } catch (e) {
+      if (viaKey && famCode()) { viaKey = false; r = await call(); } // המפתח האישי נכשל: דרך השרת המשפחתי
+      else {
       if (e.name !== 'TypeError') throw e;
       if (document.hidden) await new Promise(ok => document.addEventListener('visibilitychange', function f() { if (!document.hidden) { document.removeEventListener('visibilitychange', f); ok(); } }));
       await new Promise(ok => setTimeout(ok, 800)); r = await call();
-    }
+    } }
+    if (!r.ok && viaKey && famCode() && r.status !== 429) { viaKey = false; r = await call(); }
     if (!r.ok) throw new Error(!ai.key && r.status === 403 ? 'קוד המשפחה עוד לא נשמר בשרת, נסו שוב בעוד רגע' : r.status === 503 ? 'המוח החכם עוד לא הופעל בשרת' : r.status === 400 || r.status === 403 ? 'המפתח או שם המודל לא תקינים' : r.status === 429 ? 'עברתם את המכסה החינמית לרגע' : 'שגיאה ' + r.status);
     const j = await r.json(), parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
     const calls = parts.filter(p => p.functionCall).map(p => p.functionCall);
