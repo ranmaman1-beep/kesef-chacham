@@ -206,4 +206,10 @@ assert.strictEqual(A.cashForecast(s3, T).months[1].income, 1400000, 'entered inc
   assert.strictEqual(E.matchSettlements(s), 2, 'two card tx paid by the 2/12 charge');
   assert.ok(s.tx[0].paidBy === 's1' && !s.tx[2].paidBy);
   assert.strictEqual(A.cashForecast(s, '2026-12-10').months[0].end, 140478 - 500000, 'only the unpaid statement (billed 10/12) comes off'); }
+{ // אותם מספרים כמו python3 shekel/scripts/threshold.py
+  const r = A.osekCeiling({ year: 2026, ytd: 95000, month: 7, rate: 14000 });
+  assert.strictEqual(r.projection, 165000); assert.strictEqual(r.crossingMonth, 9); assert.strictEqual(r.dutyLive, true);
+  const r2 = A.osekCeiling({ year: 2026, ytd: 60000, month: 6 });
+  assert.strictEqual(r2.runRate, 10000); assert.strictEqual(r2.projection, 120000); assert.strictEqual(r2.dutyLive, false);
+  assert.ok(A.osekCeiling({ year: 2030, ytd: 1, month: 1 }).error); }
 console.log('agents OK');

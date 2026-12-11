@@ -641,6 +641,10 @@ function vAgents() {
       i.fix ? h('div', { class: 'acts' }, h('button', { class: 'btn sm p', onclick: () => qaFix(i.fix) }, 'לתיקון')) : null))));
   }
   if (ui.aseg === 'report') box.append(reportView(ui.reportMonth || E.reportDue(S, t).month));
+  // ידע מקצועי של הבוט: לחיצה פותחת את הצ'אט עם השאלה
+  v.append(h('div', { class: 'card sec' }, h('div', { class: 'row' }, h('div', { class: 'chip-ico', style: '--hue:#A78BFA' }, ic('sparkles')), h('b', { class: 'grow' }, 'ידע מקצועי בצ\'אט')),
+    h('p', { class: 'small muted', style: 'margin:6px 0 10px' }, 'עוסק פטור ועצמאים, דוחות וקנסות, זכויות צרכן, תביעות קטנות, והחלטות כספיות גדולות. מידע כללי, לא ייעוץ מס או ייעוץ משפטי.'),
+    h('div', { class: 'chips', style: 'flex-wrap:wrap' }, KNOWLEDGE.map(k => h('button', { class: 'chip', onclick: () => { ui.tab = 'chat'; render(); send(k.ask); } }, k.ask)))));
   return v;
 }
 function qaFix(f) {
@@ -1105,6 +1109,29 @@ function localTurn(text) {
   return { text: r.reply || (done === 'בוטל' ? 'ביטלתי את הפעולה האחרונה.' : done), done: r.reply ? done : '', sugg: r.suggestions };
 }
 // מוח AI אופציונלי (Gemini, מפתח חינמי של המשתמש). הסכומים מוצגים למודל בשקלים.
+// ידע מקצועי שנטען רק כשצריך (knowledge/*.md), כדי שכל שיחה רגילה תישאר קטנה ומהירה
+const KNOWLEDGE = [
+  { id: 'osek', about: 'עוסק פטור: קבלה או חשבונית, תקרה, ניכוי במקור, מעבר למורשה', ask: 'כמה נשאר לי עד תקרת עוסק פטור?' },
+  { id: 'osek_open', about: 'פתיחת עוסק פטור/מורשה, עסק זעיר, ביטוח לאומי לעצמאי, שכיר שהוא גם עצמאי', ask: 'איך פותחים עוסק פטור?' },
+  { id: 'osek_expenses', about: 'הוצאות מוכרות לעצמאי: טלפון, רכב, בית, ציוד, 30% של עסק זעיר', ask: 'איזה חלק מהטלפון מוכר לעצמאי?' },
+  { id: 'osek_calendar', about: 'מועדים לעצמאי: הצהרת עוסק פטור, דוח שנתי, מקדמות, ביטוח לאומי', ask: 'מתי צריך להגיש את הדוח השנתי?' },
+  { id: 'fines', about: 'דוחות חניה, תנועה, מצלמה ונת"צ: ערעור, מועדים, הסבה לנהג אחר', ask: 'קיבלנו דוח חניה, איך מערערים?' },
+  { id: 'consumer', about: 'זכויות צרכן: ביטול עסקה, טכנאי או משלוח שאיחר, מוצר פגום, ספאם, מכתב דרישה', ask: 'איך מבטלים עסקה ומקבלים כסף בחזרה?' },
+  { id: 'small_claims', about: 'תביעה קטנה: תקרה, אגרה, כתב תביעה, ראיות, דיון', ask: 'איך מגישים תביעה קטנה?' },
+  { id: 'council', about: 'החלטה כספית גדולה (רכישה, הלוואה, מעבר, עזיבת עבודה): חמש זוויות והכרעה', ask: 'כדאי לנו לקנות רכב חדש בתשלומים?' },
+];
+const knowCache = {};
+async function loadKnowledge(id) {
+  if (!KNOWLEDGE.some(k => k.id === id)) return 'אין ידע בנושא הזה';
+  if (!knowCache[id]) { const r = await fetch('knowledge/' + id + '.md'); if (!r.ok) throw new Error('knowledge ' + r.status); knowCache[id] = await r.text(); }
+  return knowCache[id];
+}
+async function readTool(c) { // כלים שרק קוראים: לא משנים נתונים, ולכן לא עוברים ב-runActions
+  const a = c.args || {};
+  if (c.name === 'load_knowledge') return loadKnowledge(a.topic).catch(() => 'הידע לא נטען (אין חיבור). אמרו שאין לכם כרגע את המידע המדויק.');
+  if (c.name === 'osek_ceiling') return JSON.stringify(A.osekCeiling({ year: a.year, ytd: a.ytd_ils, month: a.month, openMonth: a.open_month, rate: a.monthly_rate_ils, noMoreWork: a.no_more_work }));
+  return null;
+}
 const AI_TOOLS = [{ functionDeclarations: [
   { name: 'add_expense', description: 'רישום הוצאה', parameters: { type: 'object', properties: { amount_ils: { type: 'number' }, description: { type: 'string' }, category_id: { type: 'string', description: 'id מהרשימה, או ריק אם לא ברור' }, date: { type: 'string', description: 'YYYY-MM-DD' }, who: { type: 'string', enum: ['a', 'b', 'joint'] } }, required: ['amount_ils', 'description'] } },
   { name: 'add_income', description: 'רישום הכנסה, גם משוערת/עתידית', parameters: { type: 'object', properties: { amount_ils: { type: 'number' }, who: { type: 'string', enum: ['a', 'b', 'joint'] }, month: { type: 'string', description: 'YYYY-MM' }, source: { type: 'string' }, expected: { type: 'boolean', description: 'true אם זו הערכה ועוד לא נכנס' } }, required: ['amount_ils', 'who'] } },
@@ -1115,6 +1142,8 @@ const AI_TOOLS = [{ functionDeclarations: [
   { name: 'add_goal', description: 'יעד: save=חיסכון, balance=יתרה בעו"ש, limit=תקרת הוצאה חודשית', parameters: { type: 'object', properties: { name: { type: 'string' }, target_ils: { type: 'number' }, type: { type: 'string', enum: ['save', 'balance', 'limit'] }, category_id: { type: 'string' }, deadline: { type: 'string', description: 'YYYY-MM' } }, required: ['name', 'target_ils'] } },
   { name: 'deposit_to_goal', description: 'הפקדה ליעד חיסכון', parameters: { type: 'object', properties: { goal_id: { type: 'string' }, amount_ils: { type: 'number' } }, required: ['goal_id', 'amount_ils'] } },
   { name: 'move_month', description: 'תיקון חודש: מעביר את כל מה שנרשם בחודש אחד לחודש אחר (למשל משכורות והוצאות שנרשמו בדצמבר ושייכות לנובמבר). לפני הפעלה מוודאים עם המשתמש מאיזה חודש לאיזה ומה להעביר', parameters: { type: 'object', properties: { from_month: { type: 'string', description: 'YYYY-MM' }, to_month: { type: 'string', description: 'YYYY-MM' }, what: { type: 'string', enum: ['all', 'tx', 'incomes'], description: 'all = תנועות והכנסות' } }, required: ['from_month', 'to_month'] } },
+  { name: 'load_knowledge', description: 'טעינת ידע מקצועי לפני שעונים בנושא שלו. חובה לטעון לפני תשובה בנושאים האלה, ולענות רק לפי מה שנטען. ' + KNOWLEDGE.map(k => k.id + ': ' + k.about).join('; '), parameters: { type: 'object', properties: { topic: { type: 'string', enum: KNOWLEDGE.map(k => k.id) } }, required: ['topic'] } },
+  { name: 'osek_ceiling', description: 'תחזית הכנסות עוסק פטור מול התקרה השנתית (בשקלים). קודם טוענים את הידע osek', parameters: { type: 'object', properties: { year: { type: 'integer' }, ytd_ils: { type: 'number', description: 'הכנסות העסק מתחילת השנה' }, month: { type: 'integer', description: 'החודש הנוכחי 1-12' }, open_month: { type: 'integer', description: 'חודש הפתיחה אם נפתח השנה' }, monthly_rate_ils: { type: 'number', description: 'קצב חודשי שנאמר, אם נאמר' }, no_more_work: { type: 'boolean' } }, required: ['year', 'ytd_ils', 'month'] } },
   { name: 'remember', description: 'שמירת עובדה לזיכרון ארוך טווח', parameters: { type: 'object', properties: { fact: { type: 'string' } }, required: ['fact'] } },
   { name: 'forget', description: 'מחיקת עובדה מהזיכרון', parameters: { type: 'object', properties: { fact: { type: 'string' } }, required: ['fact'] } }
 ] }];
@@ -1139,6 +1168,7 @@ function advisorPrompt(ctx) {
     '4) כשמבקשים עצה: מסתכלים על התמונה כולה (הכנסות, קבועות, חריגות, יתרה, תחזית, יעדים), מזהים את 1-3 הדברים שהכי משפיעים בכסף, ונותנים המלצה עם סכום חיסכון משוער. ' +
     '5) עצות כלליות על חיסכון והשקעה מותר לתת (קרן חירום של 3-6 חודשי הוצאות, לסגור מינוס לפני שחוסכים, פיזור, דמי ניהול נמוכים). על מוצר או נייר ערך ספציפי לא ממליצים, ומפנים ליועץ מורשה. ' +
     '6) קצר: 2-6 משפטים, אלא אם ביקשו פירוט. 7) עובדות חשובות שסיפרו לך שומרים עם remember. ' +
+    '8) עוסק פטור/עצמאי, דוחות וקנסות, זכויות צרכן, תביעה קטנה, או החלטה כספית גדולה: קודם load_knowledge בנושא, ואז עונים רק לפי הידע שנטען, כולל שורת הסיום שלו מילה במילה. מספר שלא מופיע בידע לא אומרים. ' +
     'a = ' + n.a + ', b = ' + n.b + '. התאריך היום ' + today() + '. סכומים בשקלים.\nהנתונים העדכניים:\n' + ctx;
 }
 async function aiTurn(text) {
@@ -1170,7 +1200,8 @@ async function aiTurn(text) {
     const calls = parts.filter(p => p.functionCall).map(p => p.functionCall);
     if (!calls.length) return { text: parts.filter(p => !p.thought).map(p => p.text || '').join('').trim() || '...', done: done.join(' · ') };
     contents.push({ role: 'model', parts });
-    const responses = calls.map(c => { const act = toAction(c); const d = act ? runActions([act]) : ''; if (d) done.push(d); return { functionResponse: { name: c.name, response: { result: d || 'נכשל: פרמטרים לא תקינים' } } }; });
+    const responses = await Promise.all(calls.map(async c => { const rd = await readTool(c); if (rd != null) return { functionResponse: { name: c.name, response: { result: rd } } };
+      const act = toAction(c); const d = act ? runActions([act]) : ''; if (d) done.push(d); return { functionResponse: { name: c.name, response: { result: d || 'נכשל: פרמטרים לא תקינים' } } }; }));
     contents.push({ role: 'user', parts: responses });
   }
   return { text: 'ביצעתי: ' + done.join(' · '), done: '' };

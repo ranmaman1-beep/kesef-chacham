@@ -375,6 +375,26 @@
     };
   }
 
-  var api = { plural: plural, cashForecast: cashForecast, savingsAdvisor: savingsAdvisor, goalStatus: goalStatus, parseReceipt: parseReceipt, reconcile: reconcile, qaCheck: qaCheck, chief: chief, chatLocal: chatLocal, applyAction: applyAction, aiContext: aiContext, findCategory: findCategory, parseAmount: parseAmount };
+  /* תחזית מול תקרת עוסק פטור, מועבר מ-scripts/threshold.py של הסקיל Shekel (MIT). בשקלים, לא באגורות.
+     לכל חודש שנשאר: הגבוה מבין החוזה של אותו חודש לבין הקצב הרץ. התחזית קובעת, לא האחוז. */
+  var PATUR_CEILING = { 2024: 120000, 2025: 120000, 2026: 122833 }; // knowledge/osek.md, טבלת figures
+  function osekCeiling(o) {
+    var year = o.year, ytd = +o.ytd || 0, month = +o.month, open = +o.openMonth || 1, past = +o.pastOneOffs || 0;
+    var ceiling = PATUR_CEILING[year];
+    if (!ceiling) return { error: 'אין תקרה לשנת ' + year + '. בדקו באתר רשות המסים.' };
+    if (!(month >= 1 && month <= 12) || open < 1 || open > month) return { error: 'חודש לא תקין' };
+    if (past > ytd) return { error: 'החד-פעמיים לא יכולים לעבור את ההכנסה עד היום' };
+    var byMonth = {};
+    (o.contracts || []).forEach(function (c) { if (c.month >= month && c.month <= 12) byMonth[c.month] = (byMonth[c.month] || 0) + (+c.amount || 0); });
+    var rate = o.noMoreWork ? 0 : o.rate != null ? +o.rate : (ytd - past) / (month - open + 1);
+    var total = ytd + (byMonth[month] || 0) + (o.oneOffs || []).reduce(function (a, b) { return a + (+b || 0); }, 0), crossing = total > ceiling ? month : null;
+    for (var m = month + 1; m <= 12; m++) { total += Math.max(byMonth[m] || 0, rate); if (crossing == null && total > ceiling) crossing = m; }
+    var r1 = function (x) { return Math.round(x * 10) / 10; };
+    return { year: year, ceiling: ceiling, ytd: ytd, ytdPct: r1(ytd / ceiling * 100), runRate: Math.round(rate * 100) / 100, projection: Math.round(total * 100) / 100,
+      projectionPct: r1(total / ceiling * 100), crossingMonth: crossing, dutyLive: total > ceiling, partialYear: open > 1,
+      note: total > ceiling ? 'חובת ההודעה חלה כבר עכשיו: התחזית עוברת את התקרה, גם אם הכסף עוד לא הגיע. שינוי הסיווג לפני התשלום שחוצה.' : 'אין צורך בפעולה כרגע, רק מעקב.' };
+  }
+
+  var api = { osekCeiling: osekCeiling, plural: plural, cashForecast: cashForecast, savingsAdvisor: savingsAdvisor, goalStatus: goalStatus, parseReceipt: parseReceipt, reconcile: reconcile, qaCheck: qaCheck, chief: chief, chatLocal: chatLocal, applyAction: applyAction, aiContext: aiContext, findCategory: findCategory, parseAmount: parseAmount };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Agents = api;
 })(this);
