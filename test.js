@@ -9,6 +9,10 @@ assert.strictEqual(E.toAg('abc'), null);
 assert.strictEqual(E.parseDate('03/11/26'), '2026-11-03');
 assert.strictEqual(E.parseDate('3.11.2026'), '2026-11-03');
 assert.strictEqual(E.parseDate(46329), '2026-11-03'); // מספר סידורי של אקסל
+assert.strictEqual(E.parseDate('31/02/2026'), null, 'תאריך שלא קיים');
+assert.strictEqual(E.parseDate('2026-13-05'), null);
+assert.strictEqual(E.parseDate('29/02/2028'), '2028-02-29');
+assert.doesNotThrow(() => E.merge({ tx: [] }, { rules: { a: { t: 1 } } }), 'merge בלי rules מקומיים');
 assert.strictEqual(E.addMonths('2026-01', -1), '2025-12');
 
 // סיווג: ההתאמה הארוכה מנצחת, דו-משמעי שואל, כלל נלמד גובר
