@@ -1084,7 +1084,7 @@ async function send(text) {
   list.append(typing); window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); busy = true;
   let out;
   try { out = cap.sample ? await claudeTurn(text) : (S.settings.ai && S.settings.ai.key) || famCode() ? await aiTurn(text) : localTurn(text); }
-  catch (e) { out = localTurn(text); out.text = (out.text || '') + '\n(המוח החכם לא זמין כרגע: ' + (e.name === 'TimeoutError' || e.name === 'AbortError' ? 'לא ענה תוך 30 שניות' : e.name === 'TypeError' ? 'אין חיבור לשרת' : e.message) + '. עניתי במוח המקומי.)'; }
+  catch (e) { out = localTurn(text); out.text = (out.text || '') + '\n(המוח החכם לא זמין כרגע: ' + (e.name === 'TimeoutError' || e.name === 'AbortError' ? 'לא ענה בזמן' : e.name === 'TypeError' ? 'אין חיבור לשרת' : e.message) + '. עניתי במוח המקומי.)'; }
   busy = false;
   S.chat.push({ role: 'bot', text: out.text, done: out.done, sugg: out.sugg, t: Date.now() });
   if (S.chat.length > 300) S.chat = S.chat.slice(-300);
@@ -1153,8 +1153,8 @@ async function aiTurn(text) {
   for (let i = 0; i < 5; i++) {
     const req = { systemInstruction: { parts: [{ text: sys }] }, contents, tools: AI_TOOLS, generationConfig: /^gemini-3/.test(viaKey ? model : BRAIN_MODEL) ? { temperature: 0.5, thinkingConfig: { thinkingLevel: 'low' } } : { temperature: 0.5 } }; // low: כ-2 פי מהר, אותה איכות (נבדק)
     // מפתח אישי: ישר ל-Google. אחרת: דרך השרת המשפחתי, שמחזיק את המפתח החינמי
-    const call = () => viaKey ? fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key }, body: JSON.stringify(req), signal: AbortSignal.timeout(30000) })
-      : fetch(BRAIN_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ h: famCode(), model: BRAIN_MODEL, body: req }), signal: AbortSignal.timeout(30000) });
+    const call = () => viaKey ? fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key }, body: JSON.stringify(req), signal: AbortSignal.timeout(20000) })
+      : fetch(BRAIN_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ h: famCode(), model: BRAIN_MODEL, body: req }), signal: AbortSignal.timeout(55000) }); // השרת עובר למודל גיבוי כשגוגל עמוס
     // באייפון חיבור שנקטע (מעבר רשת, האפליקציה ברקע) נראה כ-TypeError: מנסים שוב, ואם האפליקציה ברקע מחכים שתחזור
     let r;
     try { r = await call(); } catch (e) {
@@ -1164,7 +1164,7 @@ async function aiTurn(text) {
       if (document.hidden) await new Promise(ok => document.addEventListener('visibilitychange', function f() { if (!document.hidden) { document.removeEventListener('visibilitychange', f); ok(); } }));
       await new Promise(ok => setTimeout(ok, 800)); r = await call();
     } }
-    if (!r.ok && viaKey && famCode() && r.status !== 429) { viaKey = false; r = await call(); }
+    if (!r.ok && viaKey && famCode()) { viaKey = false; r = await call(); }
     if (!r.ok) throw new Error(!ai.key && r.status === 403 ? 'קוד המשפחה עוד לא נשמר בשרת, נסו שוב בעוד רגע' : r.status === 503 ? 'המוח החכם עוד לא הופעל בשרת' : r.status === 400 || r.status === 403 ? 'המפתח או שם המודל לא תקינים' : r.status === 429 ? 'עברתם את המכסה החינמית לרגע' : 'שגיאה ' + r.status);
     const j = await r.json(), parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
     const calls = parts.filter(p => p.functionCall).map(p => p.functionCall);
@@ -1177,7 +1177,12 @@ async function aiTurn(text) {
 }
 
 // ---------- הפעלה ----------
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').then(reg => { setInterval(() => reg.update().catch(() => {}), 30 * 60000); }).catch(() => {});
+  // גרסה חדשה נכנסה: טוענים מחדש פעם אחת, כדי שדף שפתוח הרבה זמן לא יישאר עם קוד ישן
+  let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } hadCtl = true; });
+}
 
 // ---------- כשרצים כאפליקציה של Claude: ענן משותף, מוח Claude, התקנה ----------
 const cap = { db: null, sample: null, downloads: null, desktop: null, cloudOk: false };

@@ -1,0 +1,3 @@
+{
+  "functions": { "api/brain.js": { "maxDuration": 60 } }
+}
